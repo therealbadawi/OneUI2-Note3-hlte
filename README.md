@@ -7,6 +7,9 @@
 
 A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Samsung Galaxy Note 3 LTE (`SM-N9005` / `hlte`, MSM8974)**, combining the 32-bit Galaxy J4 (`SM-J400F` `J400FXXU9CVF1`) One UI 2.0 base with LineageOS 17.1 `hlte` kernel/vendor and custom native Note 3 HALs, daemons, and stock-integrated Settings extensions.
 
+> [!NOTE]
+> This ROM port — including its custom native C HALs/daemons, bytecode patches, build tooling, and the stock-styled **Buttons** Settings panel — was developed with **AI** (directed and tested on real Galaxy Note 3 hardware with the community).
+
 ---
 
 ## Download
