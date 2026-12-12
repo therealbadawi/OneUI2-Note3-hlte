@@ -1,0 +1,1572 @@
+#!/usr/bin/env python3
+import hashlib
+import os
+import re
+import shutil
+import stat
+import struct
+import subprocess
+import sys
+import zipfile
+import zlib
+
+WORK = os.environ.get("WORK_DIR", os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+S5_IMG = os.path.join(WORK, "s5/system.img")
+J4_IMG = os.path.join(WORK, "j4/system.img")
+HLTE_IMG = os.path.join(WORK, "hlte/system.img")
+HLTE_BOOT = os.path.join(WORK, "hlte/boot.img")
+OUT_DIR = os.path.join(WORK, "out")
+STAGE_HLTE_VENDOR = os.path.join(WORK, "stage_hlte_vendor")
+STAGE_S5_OVERLAY = os.path.join(WORK, "stage_s5_overlay")
+FINAL_ZIP = os.environ.get("OUT_ZIP", os.path.join(WORK, "OneUI2-Note3-hlte-Stable-1.0.zip"))
+
+# Target ext4 size: 588800 * 4096 = 2,411,724,800 bytes (2300 MiB)
+# Note 3 hlte system partition is 2,415,919,104 bytes (2304 MiB)
+TARGET_BLOCKS = 588800
+
+DEBLOAT_PATHS = [
+    # Remove S5 perf override that kills mpdecision (keeps all 4 CPU cores online & GPU locked at 320 MHz)
+    "/system/etc/init/s5port-perf.rc",
+    # Remove S5 SecSettings oat/odex (compiled from S5's fingerprint-forced SecSettings; we restore stock J4 SecSettings)
+    "/system/priv-app/SecSettings/oat",
+    # Remove stale oat/vdex for com.samsung.bbccommon.jar (we patch PmWrapper.getPossibleDualAppPackages for All-Apps Dual Messenger)
+    "/system/framework/oat/arm/com.samsung.bbccommon.odex",
+    "/system/framework/oat/arm/com.samsung.bbccommon.vdex",
+    # Remove stale oat/vdex for wifi-service.jar (we disable unsupported connected MAC randomization to fix Wi-Fi MAC & turn-on speed)
+    "/system/framework/oat/arm/wifi-service.odex",
+    "/system/framework/oat/arm/wifi-service.vdex",
+    # Remove S5 shell timekeep script (replaced by native /system/vendor/bin/hlte_timekeep)
+    "/system/bin/s5port_timekeep.sh",
+    # Non-essential system directories / files
+    "/system/recovery-from-boot.bak",
+    "/system/tts",
+    "/system/hidden",
+    # Replace Google WebView with LineageOS AOSP WebView (fixes GApps login crash)
+    "/system/app/WebViewGoogle",
+    "/system/app/TrichromeLibrary",
+    # /system/app bloat
+    "/system/app/GoogleTTS",
+    "/system/app/talkback",
+    "/system/app/KidsHome_Installer",
+    "/system/app/GearManagerStub",
+    "/system/app/DuoStub",
+    "/system/app/BasicDreams",
+    "/system/app/PhotoTable",
+    "/system/app/WebManual",
+    "/system/app/EasterEgg",
+    "/system/app/KnoxAttestationAgent",
+    "/system/app/SecurityLogAgent",
+    "/system/app/AllshareMediaShare",
+    "/system/app/AllshareFileShare",
+    "/system/app/FactoryCameraFB",
+    "/system/app/AutomationTest_FB",
+    "/system/app/WlanTest",
+    "/system/app/SilentLog",
+    "/system/app/DictDiotekForSec",
+    "/system/app/ChocoEUKor",
+    "/system/app/CoolEUKor",
+    "/system/app/MDMApp",
+    "/system/app/UniversalMDMClient",
+    "/system/app/BBCAgent",
+    "/system/app/BCService",
+    "/system/app/DRParser",
+    "/system/app/DsmsAPK",
+    "/system/app/EdmSimPinService",
+    "/system/app/EmergencyLauncher",
+    "/system/app/EmergencyModeService",
+    "/system/app/EmergencyProvider",
+    "/system/app/EasymodeContactsWidget81",
+    "/system/app/PartnerBookmarksProvider",
+    "/system/app/PlayAutoInstallConfig",
+    "/system/app/ChromeCustomizations",
+    "/system/app/GooglePrintRecommendationService",
+    "/system/app/PrintSpooler",
+    "/system/app/RcsSettings",
+    "/system/app/vsimservice",
+    "/system/app/SimMobilityKit",
+    "/system/app/TetheringAutomation",
+    "/system/app/SmartTethering",
+    "/system/app/WifiGuider",
+    "/system/app/Weather_SEP11.0",
+    "/system/app/SamsungCalendar",
+    "/system/app/sveservice",
+    # /system/priv-app bloat (Knox, stubs, diagnostics, unused services; Setup Wizard helpers kept)
+    "/system/priv-app/KnoxCore",
+    "/system/priv-app/KnoxGuard",
+    "/system/priv-app/KnoxKeyChain",
+    "/system/priv-app/knoxanalyticsagent",
+    "/system/priv-app/knoxvpnproxyhandler",
+    "/system/priv-app/KLMSAgent",
+    "/system/priv-app/SKMSAgent",
+    "/system/priv-app/EnhancedAttestationAgent",
+    "/system/priv-app/ContainerAgent3",
+    "/system/priv-app/AndroidAutoStub",
+    "/system/priv-app/SamsungPayStubMini",
+    "/system/priv-app/GalaxyAppsWidget_Phone_Dream",
+    "/system/priv-app/UltraDataSaving_O",
+    "/system/priv-app/HealthService",
+    "/system/priv-app/SVCAgent",
+    "/system/priv-app/SPPPushClient",
+    "/system/priv-app/SDMConfig",
+    "/system/priv-app/SendHelpMessage",
+    "/system/priv-app/DynamicLockscreen",
+    "/system/priv-app/KeyguardMGSUpdator",
+    "/system/priv-app/StickerStamp",
+    "/system/priv-app/StoryService",
+    "/system/priv-app/DressRoom",
+    "/system/priv-app/Crane",
+    "/system/priv-app/SettingsBixby",
+    "/system/priv-app/GoogleFeedback",
+    "/system/priv-app/LogWriter",
+    "/system/priv-app/PhoneErrService",
+    "/system/priv-app/SmartEpdgTestApp",
+    "/system/priv-app/HwModuleTest",
+    "/system/priv-app/DeviceKeystring",
+    "/system/priv-app/serviceModeApp_FB",
+    "/system/priv-app/ModemServiceMode",
+    "/system/priv-app/IpsGeofence",
+    "/system/priv-app/MediaLearningPlatform",
+]
+
+# One UI 2.0 Samsung HIDL / bridge files from S5 /system/vendor to overlay on hlte /system/vendor
+S5_VENDOR_OVERLAY_FILES = [
+    "etc/floating_feature.xml",
+    "etc/audio_policy_configuration_sec.xml",
+    "etc/audio_policy_volumes_sec.xml",
+    "etc/seccomp_policy/mediaextractor_sec.policy",
+    "etc/vintf/manifest.xml",
+    "overlay/S5PortFrameworkOverlay.apk",
+    "overlay/GmsConfigOverlay.apk",
+    "overlay/GmsGsaConfigOverlay.apk",
+    "overlay/GoogleExtServicesConfigOverlay.apk",
+    "overlay/GooglePermissionControllerFrameworkOverlay.apk",
+    "overlay/GooglePermissionControllerOverlay.apk",
+    "etc/init/rild.legacy.rc",
+    "etc/init/android.hardware.health@2.0-service.samsung.rc",
+    "etc/init/android.hardware.audio@2.0-service.rc",
+    "etc/init/vendor.samsung.hardware.wifi@2.0-service.rc",
+    "etc/init/vendor.samsung.hardware.light@3.0-service.rc",
+    "etc/init/vendor.samsung.hardware.camera.provider@3.0-service.rc",
+    "etc/init/vendor.samsung.hardware.vibrator@2.0-service.rc",
+    "bin/hw/rild",
+    "bin/hw/wpa_supplicant",
+    "bin/hw/android.hardware.health@2.0-service.samsung",
+    "bin/hw/android.hardware.audio@2.0-service",
+    "bin/hw/vendor.samsung.hardware.wifi@2.0-service",
+    "bin/hw/vendor.samsung.hardware.light@3.0-service",
+    "bin/hw/vendor.samsung.hardware.camera.provider@3.0-service",
+    "bin/hw/vendor.samsung.hardware.vibrator@2.0-service",
+    "lib/hw/lights.MSM8974.so",
+    "lib/hw/vendor.samsung.hardware.audio@1.0-impl.so",
+    "lib/hw/vendor.samsung.hardware.light@3.0-impl.so",
+    "lib/hw/vendor.samsung.hardware.camera.provider@3.0-impl.so",
+    "lib/vendor.samsung.camera.device@4.0-impl.so",
+    "lib/vendor.samsung.camera.device@1.0-impl.so",
+    "lib/vendor.samsung.hardware.radio@2.0_vendor.so",
+    "lib/vendor.samsung.hardware.radio.bridge@2.0_vendor.so",
+    "lib/vendor.samsung.hardware.radio.channel@2.0_vendor.so",
+    "lib/android.hardware.camera.provider@2.4-legacy.so",
+    "lib/android.hardware.camera.provider@2.5-legacy.so",
+    "lib/camera.device@1.0-impl.so",
+    "lib/camera.device@3.2-impl.so",
+    "lib/camera.device@3.3-impl.so",
+    "lib/camera.device@3.4-impl.so",
+    "lib/camera.device@3.5-impl.so",
+    "lib/libOpenCv.camera.samsung.so",
+    "lib/libteecl.so",
+    "lib/libucsengine.so",
+    "lib/libril.so",
+    "lib/librilutils.so",
+    "lib/libril-qcril-hook-oem.so",
+    "lib/libprotobuf-cpp-haxx.so",
+    "lib/libsecnativefeature.so",
+    "lib/libtime_genoff.so",
+    "lib/libqcci_legacy.so",
+    "lib/libqmi.so",
+    "lib/libqmiservices.so",
+    "lib/libqmi_client_qmux.so",
+    "lib/libqmi_common_so.so",
+    "lib/libqmi_cci.so",
+    "lib/libqmi_csi.so",
+    "lib/libqmi_encdec.so",
+    "lib/libidl.so",
+    "lib/libdiag.so",
+    "lib/libdsi_netctrl.so",
+    "lib/libdsutils.so",
+    "lib/libmdmdetect.so",
+    "lib/libconfigdb.so",
+    "lib/libnetmgr.so",
+    "lib/libsec-ril.gsm.so",
+    "lib/libsec-ril-s5shim.so",
+]
+
+
+def run(cmd, check=True):
+    print("+", " ".join(cmd) if isinstance(cmd, list) else cmd, flush=True)
+    return subprocess.run(cmd, check=check)
+
+
+def debugfs_batch(img, cmds, write=False):
+    script = os.path.join(WORK, "_debugfs.cmd")
+    with open(script, "w") as f:
+        f.write("\n".join(cmds) + "\n")
+    args = ["debugfs"]
+    if write:
+        args.append("-w")
+    args.extend(["-f", script, img])
+    res = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    return res
+
+
+def debugfs_rm_rf(img, path):
+    """Recursively collect all files/dirs under path in ext4 image and delete them."""
+    to_del_files = []
+    to_del_dirs = []
+
+    def walk(p):
+        res = subprocess.run(["debugfs", "-R", f"ls -l {p}", img], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if res.returncode != 0:
+            return False
+        entries = []
+        for line in res.stdout.splitlines():
+            parts = line.split()
+            if len(parts) < 8:
+                continue
+            try:
+                int(parts[0])
+            except ValueError:
+                continue
+            mode = parts[1]
+            name = parts[-1]
+            if name in (".", ".."):
+                continue
+            entries.append((mode, name))
+        for mode, name in entries:
+            child = f"{p}/{name}"
+            if mode.startswith("4"):  # directory
+                walk(child)
+                to_del_dirs.append(child)
+            else:
+                to_del_files.append(child)
+        return True
+
+    # Check if path is a file or dir
+    st = subprocess.run(["debugfs", "-R", f"stat {path}", img], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if "File not found" in st.stderr or st.returncode != 0:
+        return []
+    if "Type: directory" in st.stdout:
+        walk(path)
+        to_del_dirs.append(path)
+    else:
+        to_del_files.append(path)
+
+    cmds = [f"rm {f}" for f in to_del_files] + [f"rmdir {d}" for d in to_del_dirs]
+    return cmds
+
+
+def patch_boot_img():
+    print("\n=== Step 1: Patching hlte boot.img (SELinux permissive) ===", flush=True)
+    os.makedirs(OUT_DIR, exist_ok=True)
+    with open(HLTE_BOOT, "rb") as f:
+        data = bytearray(f.read())
+    assert data[:8] == b"ANDROID!", "Invalid boot.img magic"
+    cmdline = data[64:576].split(b"\x00")[0].decode("ascii")
+    if "androidboot.selinux=permissive" not in cmdline:
+        cmdline = cmdline.strip() + " androidboot.selinux=permissive"
+    enc = cmdline.encode("ascii")
+    assert len(enc) < 512, "cmdline too long"
+    data[64:576] = enc + b"\x00" * (512 - len(enc))
+    out_boot = os.path.join(OUT_DIR, "boot.img")
+    with open(out_boot, "wb") as f:
+        f.write(data)
+    print(f"Patched boot.img ({len(data)} bytes), cmdline={cmdline!r}", flush=True)
+    return out_boot
+
+
+def walk_ext4_tree(img, root_path):
+    """Return list of (rel_path, type, mode_octal, uid, gid, link_target) under root_path."""
+    items = []
+
+    def walk(p, rel):
+        res = subprocess.run(["debugfs", "-R", f"ls -l {p}", img], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        for line in res.stdout.splitlines():
+            parts = line.split()
+            if len(parts) < 8:
+                continue
+            try:
+                int(parts[0])
+            except ValueError:
+                continue
+            mode_str = parts[1]
+            uid = int(parts[3])
+            gid = int(parts[4])
+            name = parts[-1]
+            if name in (".", ".."):
+                continue
+            full = f"{p}/{name}"
+            r = f"{rel}/{name}" if rel else name
+            perm = mode_str[-4:] if len(mode_str) >= 4 else mode_str
+            if mode_str.startswith("4"):
+                items.append((r, "dir", perm, uid, gid, None))
+                walk(full, r)
+            elif mode_str.startswith("12"):
+                # symlink: get target via stat
+                st = subprocess.run(["debugfs", "-R", f"stat {full}", img], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                target = None
+                for sl in st.stdout.splitlines():
+                    if "Fast link dest:" in sl:
+                        target = sl.split("Fast link dest:", 1)[1].strip().strip('"')
+                        break
+                if target is None:
+                    # slow symlink: cat it
+                    cat = subprocess.run(["debugfs", "-R", f"cat {full}", img], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    target = cat.stdout.decode("utf-8", "ignore").strip("\x00\n")
+                items.append((r, "link", perm, uid, gid, target))
+            else:
+                items.append((r, "file", perm, uid, gid, None))
+
+    walk(root_path, "")
+    return items
+
+
+def build_system_img():
+    print("\n=== Step 2: Copying s5/system.img to work image ===", flush=True)
+    out_sys = os.path.join(OUT_DIR, "system.img")
+    shutil.copy2(S5_IMG, out_sys)
+
+    print("\n=== Step 3: Debloating safe apps + removing old /system/vendor ===", flush=True)
+    del_cmds = []
+    for p in DEBLOAT_PATHS:
+        del_cmds.extend(debugfs_rm_rf(out_sys, p))
+    del_cmds.extend(debugfs_rm_rf(out_sys, "/system/vendor"))
+    print(f"Deleting {len(del_cmds)} entries via debugfs...", flush=True)
+    debugfs_batch(out_sys, del_cmds, write=True)
+
+    print("\n=== Step 4: Extracting hlte /system/vendor and S5 One UI 2.0 vendor overlays ===", flush=True)
+    if os.path.exists(STAGE_HLTE_VENDOR):
+        shutil.rmtree(STAGE_HLTE_VENDOR)
+    os.makedirs(STAGE_HLTE_VENDOR, exist_ok=True)
+    run(["debugfs", "-R", f"rdump /system/vendor {STAGE_HLTE_VENDOR}", HLTE_IMG])
+
+    # Extract S5 overlay files
+    if os.path.exists(STAGE_S5_OVERLAY):
+        shutil.rmtree(STAGE_S5_OVERLAY)
+    os.makedirs(STAGE_S5_OVERLAY, exist_ok=True)
+    dump_cmds = []
+    for rel in S5_VENDOR_OVERLAY_FILES:
+        dst = os.path.join(STAGE_S5_OVERLAY, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        dump_cmds.append(f"dump /system/vendor/{rel} {dst}")
+    debugfs_batch(S5_IMG, dump_cmds, write=False)
+
+    # Use Mau's verified audio_policy_configuration_sec.xml (removes broken deep_buffer, routes all audio to primary)
+    mau_audio = os.environ.get("AUDIO_POLICY_XML", os.path.join(WORK, "audio_policy_configuration_sec.xml"))
+    if os.path.exists(mau_audio):
+        shutil.copy2(mau_audio, os.path.join(STAGE_S5_OVERLAY, "etc/audio_policy_configuration_sec.xml"))
+        print("Applied Mau's fixed audio_policy_configuration_sec.xml", flush=True)
+
+    # Use custom native Note 3 PM8941 QPNP lights.MSM8974.so:
+    # Matches Samsung LightsService SvcLED arbitration directly (no stale slot fighting),
+    # maps flashMode 10..14 -> led_pattern 1..5, custom RGB -> led_blink / led_r/g/b,
+    # and clears stuck blue boot LED unconditionally on init & off.
+    hlte_lights = os.path.join(WORK, "lights.MSM8974.hlte.so")
+    assert os.path.exists(hlte_lights), f"Missing compiled {hlte_lights}"
+    shutil.copy2(hlte_lights, os.path.join(STAGE_S5_OVERLAY, "lib/hw/lights.MSM8974.so"))
+    print("Applied custom native Note 3 PM8941 QPNP lights.MSM8974.so", flush=True)
+
+    # Patch floating_feature.xml for SM-N9005 / Galaxy Note 3 + enable S-Pen hover cursor (USP level 30)
+    ff_path = os.path.join(STAGE_S5_OVERLAY, "etc/floating_feature.xml")
+    if os.path.exists(ff_path):
+        with open(ff_path, "r", encoding="utf-8", errors="ignore") as f:
+            ff = f.read()
+        ff = ff.replace("SM-G900F", "SM-N9005").replace("Galaxy S5", "Galaxy Note 3")
+        ff = ff.replace(
+            "<SEC_FLOATING_FEATURE_FRAMEWORK_CONFIG_SPEN_VERSION>0</SEC_FLOATING_FEATURE_FRAMEWORK_CONFIG_SPEN_VERSION>",
+            "<SEC_FLOATING_FEATURE_FRAMEWORK_CONFIG_SPEN_VERSION>30</SEC_FLOATING_FEATURE_FRAMEWORK_CONFIG_SPEN_VERSION>",
+        )
+        with open(ff_path, "w", encoding="utf-8") as f:
+            f.write(ff)
+
+    # Fix video recorder garbled audio: switch camcorder channels="2" -> "1" (matches S5 Stable 1.0)
+    mp_path = os.path.join(STAGE_HLTE_VENDOR, "vendor/etc/media_profiles_V1_0.xml")
+    if os.path.exists(mp_path):
+        with open(mp_path, "r", encoding="utf-8", errors="ignore") as f:
+            mp = f.read()
+        mp = mp.replace('channels="2"', 'channels="1"')
+        with open(mp_path, "w", encoding="utf-8") as f:
+            f.write(mp)
+
+    # Fix camera tap-to-focus, AE/AF lock, zoom, and exposure slider:
+    # Apply all exact Thumb-2 binary patches S5 Stable 1.0 uses on camera.vendor.msm8974.so:
+    #   1. setAutoExposure: mvn.w r0, #21 (-22) -> movs r0, #0; nop (0)
+    #   2. setAecLock @ 0x2e3d2 & 0x2e3e8: NOP AddSetParmEntryToBatch for AEC_LOCK (0x18) & AWB_LOCK (0x19)
+    #      so Samsung Camera's lockAe() doesn't freeze mm-camera exposure while dragging the EV slider!
+    #   3. initDefaultParameters KEY_MAX_ZOOM @ 0x312ac: add.w r2, r12, #-1 (63) -> movw r2, #0x18f (399)
+    #   4. setZoom @ 0x2e182: replace 0..63 bounds check with r4 = (r0 * 3) / 20; b 0x2e1b6
+    #   5. setExposureCompensation @ 0x2ecda: replace [-4,4] bounds check with r4 = r4 / 5
+    cam_hal = os.path.join(STAGE_HLTE_VENDOR, "vendor/lib/hw/camera.vendor.msm8974.so")
+    if os.path.exists(cam_hal):
+        with open(cam_hal, "rb") as f:
+            cdata = bytearray(f.read())
+        for start, end, label in [(0x2d854, 0x2d8cc, "setAutoExposure"), (0x2e39c, 0x2e424, "setAecLock(err)")]:
+            off = cdata.find(b"\x6f\xf0\x15\x00", start, end)
+            assert off != -1, f"Could not find 6ff01500 in {label} ({hex(start)}..{hex(end)})"
+            cdata[off:off+4] = b"\x00\x20\x00\xbf"
+            print(f"Patched camera.vendor.msm8974.so {label} @ {hex(off)}: 6ff01500 -> 002000bf", flush=True)
+        exact_patches = [
+            (0x2e3d2, "fef7c5fe", "002000bf", "setAecLock(nop AEC_LOCK)"),
+            (0x2e3e8, "fef7bafe", "002000bf", "setAecLock(nop AWB_LOCK)"),
+            (0x312ac, "0cf1ff32", "40f28f12", "initDefaultParameters(KEY_MAX_ZOOM=399)"),
+            (0x2e182, "eb69041e02db197e8c4213db", "03235843142390fbf3f413e0", "setZoom((zoom*3)/20)"),
+            (0x2ecda, "231d082b08d8", "052394fbf3f4", "setExposureCompensation(ev/5)"),
+        ]
+        for off, orig_hex, new_hex, label in exact_patches:
+            orig_b = bytes.fromhex(orig_hex)
+            new_b = bytes.fromhex(new_hex)
+            assert cdata[off:off+len(orig_b)] == orig_b, f"Mismatch at {label} @ {hex(off)}: got {cdata[off:off+len(orig_b)].hex()}"
+            cdata[off:off+len(new_b)] = new_b
+            print(f"Patched camera.vendor.msm8974.so {label} @ {hex(off)}: {orig_hex} -> {new_hex}", flush=True)
+        with open(cam_hal, "wb") as f:
+            f.write(cdata)
+
+    # Remove Fingerprint HAL from vintf/manifest.xml (Note 3 has no fingerprint sensor)
+    vintf_path = os.path.join(STAGE_S5_OVERLAY, "etc/vintf/manifest.xml")
+    if os.path.exists(vintf_path):
+        with open(vintf_path, "r", encoding="utf-8", errors="ignore") as f:
+            vintf = f.read()
+        vintf_new, n = re.subn(
+            r'\s*<hal format="hidl">\s*<name>android\.hardware\.biometrics\.fingerprint</name>.*?</hal>',
+            "",
+            vintf,
+            flags=re.S,
+        )
+        assert n == 1, f"Expected 1 fingerprint HAL block in manifest.xml, found {n}"
+        with open(vintf_path, "w", encoding="utf-8") as f:
+            f.write(vintf_new)
+        print("Removed android.hardware.biometrics.fingerprint from vendor/etc/vintf/manifest.xml", flush=True)
+
+    # Walk hlte /system/vendor metadata
+    print("Scanning hlte /system/vendor metadata...", flush=True)
+    hlte_vendor_items = walk_ext4_tree(HLTE_IMG, "/system/vendor")
+    print(f"Found {len(hlte_vendor_items)} entries in hlte /system/vendor", flush=True)
+
+    # Build debugfs commands to recreate /system/vendor from hlte + S5 overlays
+    add_cmds = [
+        "mkdir /persist",
+        "sif /persist mode 040771",
+        "sif /persist uid 1000",
+        "sif /persist gid 1000",
+        "mkdir /system/vendor",
+        "sif /system/vendor mode 040755",
+        "sif /system/vendor uid 0",
+        "sif /system/vendor gid 2000",
+    ]
+
+    existing_in_hlte = set()
+    for rel, typ, perm, uid, gid, target in hlte_vendor_items:
+        if rel.startswith("overlay/"):
+            continue
+        existing_in_hlte.add(rel)
+        dst_path = f"/system/vendor/{rel}"
+        if typ == "dir":
+            add_cmds.append(f"mkdir {dst_path}")
+            add_cmds.append(f"sif {dst_path} mode 04{perm}")
+            add_cmds.append(f"sif {dst_path} uid {uid}")
+            add_cmds.append(f"sif {dst_path} gid {gid}")
+        elif typ == "link":
+            if target:
+                add_cmds.append(f"symlink {dst_path} {target}")
+        else:
+            # If this file is overridden by S5 overlay, use S5 overlay file
+            ov_src = os.path.join(STAGE_S5_OVERLAY, rel)
+            if rel in S5_VENDOR_OVERLAY_FILES and os.path.exists(ov_src):
+                src_file = ov_src
+            else:
+                src_file = os.path.join(STAGE_HLTE_VENDOR, "vendor", rel)
+            if os.path.exists(src_file) and os.path.isfile(src_file):
+                add_cmds.append(f"write {src_file} {dst_path}")
+                add_cmds.append(f"sif {dst_path} mode 010{perm}")
+                add_cmds.append(f"sif {dst_path} uid {uid}")
+                add_cmds.append(f"sif {dst_path} gid {gid}")
+
+    # Add S5 overlay files that did NOT exist in hlte /system/vendor
+    for rel in S5_VENDOR_OVERLAY_FILES:
+        if rel in existing_in_hlte:
+            continue
+        ov_src = os.path.join(STAGE_S5_OVERLAY, rel)
+        if not os.path.exists(ov_src):
+            print(f"  [warn] S5 overlay missing: {rel}", flush=True)
+            continue
+        dst_path = f"/system/vendor/{rel}"
+        is_bin = rel.startswith("bin/")
+        perm = "0755" if is_bin else "0644"
+        gid = 2000 if is_bin else 0
+        add_cmds.append(f"write {ov_src} {dst_path}")
+        add_cmds.append(f"sif {dst_path} mode 010{perm}")
+        add_cmds.append(f"sif {dst_path} uid 0")
+        add_cmds.append(f"sif {dst_path} gid {gid}")
+
+    # Patch /system/build.prop for SM-N9005 / hlte
+    bp_local = os.path.join(WORK, "system_build.prop")
+    subprocess.run(["debugfs", "-R", f"dump /system/build.prop {bp_local}", out_sys], check=True)
+    with open(bp_local, "r", encoding="utf-8", errors="ignore") as f:
+        lines = f.readlines()
+    new_lines = []
+    has_sys_mainkeys = False
+    for l in lines:
+        if l.startswith("ro.product.system.model="):
+            new_lines.append("ro.product.system.model=SM-N9005\n")
+        elif l.startswith("ro.product.system.device="):
+            new_lines.append("ro.product.system.device=hlte\n")
+        elif l.startswith("ro.product.system.name="):
+            new_lines.append("ro.product.system.name=hltexx\n")
+        elif l.startswith("ro.build.tf_modelnumber="):
+            new_lines.append("ro.build.tf_modelnumber=SM-N9005\n")
+        elif l.startswith("qemu.hw.mainkeys="):
+            new_lines.append("qemu.hw.mainkeys=1\n")
+            has_sys_mainkeys = True
+        else:
+            new_lines.append(l)
+    if not has_sys_mainkeys:
+        new_lines.append("qemu.hw.mainkeys=1\n")
+    # Performance, 3GB RAM multitasking, and UI latency optimizations for Note 3 (MSM8974, 3GB RAM)
+    opt_props = [
+        "ro.build.fingerprint=samsung/j4ltejx/j4lte:10/QP1A.190711.020/J400FXXU9CVF1:user/release-keys\n",
+        "debug.sf.latch_unsignaled=1\n",
+        "debug.hwui.renderer=opengl\n",
+        "ro.surface_flinger.vsync_event_phase_offset_ns=2000000\n",
+        "ro.surface_flinger.vsync_sf_event_phase_offset_ns=6000000\n",
+        "dalvik.vm.dex2oat-threads=4\n",
+        "dalvik.vm.image-dex2oat-threads=4\n",
+        "ro.config.dha_cached_max=16\n",
+        "ro.config.dha_empty_max=36\n",
+        "ro.sys.fw.bg_apps_limit=32\n",
+        "persist.timed.enable=true\n",
+    ]
+    existing_text = "".join(new_lines)
+    for p in opt_props:
+        key = p.split("=")[0] + "="
+        if key not in existing_text:
+            new_lines.append(p)
+    with open(bp_local, "w", encoding="utf-8") as f:
+        f.writelines(new_lines)
+    add_cmds.extend([
+        "rm /system/build.prop",
+        f"write {bp_local} /system/build.prop",
+        "sif /system/build.prop mode 0100600",
+        "sif /system/build.prop uid 0",
+        "sif /system/build.prop gid 0",
+    ])
+
+    # Install static Note 3 LED framework overlay (enables config_intrusiveNotificationLed=true,
+    # which stock Galaxy J4 framework-res.apk disables since J4 has no physical LED)
+    note3_led_ov = os.path.join(WORK, "Note3LedOverlay.apk")
+    assert os.path.exists(note3_led_ov), f"Missing {note3_led_ov}"
+    add_cmds.extend([
+        f"write {note3_led_ov} /system/vendor/overlay/Note3LedOverlay.apk",
+        "sif /system/vendor/overlay/Note3LedOverlay.apk mode 0100644",
+        "sif /system/vendor/overlay/Note3LedOverlay.apk uid 0",
+        "sif /system/vendor/overlay/Note3LedOverlay.apk gid 0",
+    ])
+    print("Prepared /system/vendor/overlay/Note3LedOverlay.apk (config_intrusiveNotificationLed=true)", flush=True)
+
+    # Add balanced Note 3 (MSM8974) kernel, VM/ZRAM, eMMC I/O, and TCP tweaks
+    # Preserves mpdecision CPU core sleep and 200 MHz Adreno 330 GPU idle!
+    tweaks_rc_local = os.path.join(WORK, "hlte-tweaks.rc")
+    with open(tweaks_rc_local, "w", encoding="utf-8", newline="\n") as f:
+        f.write(
+            "# Note 3 (hlte / MSM8974) early RGB LED permissions & balanced One UI 2.0 kernel tweaks\n"
+            "# Preserves mpdecision CPU core hotplugging (sleep) and 200 MHz GPU idle\n"
+            "on post-fs-data\n"
+            "    # Ensure RGB LED sysfs nodes are writable by system BEFORE class hal starts ISehLight@3.0\n"
+            "    chown system system /sys/class/sec/led/led_r\n"
+            "    chown system system /sys/class/sec/led/led_g\n"
+            "    chown system system /sys/class/sec/led/led_b\n"
+            "    chown system system /sys/class/sec/led/led_pattern\n"
+            "    chown system system /sys/class/sec/led/led_blink\n"
+            "    chown system system /sys/class/sec/led/led_lowpower\n"
+            "    chmod 0664 /sys/class/sec/led/led_r\n"
+            "    chmod 0664 /sys/class/sec/led/led_g\n"
+            "    chmod 0664 /sys/class/sec/led/led_b\n"
+            "    chmod 0664 /sys/class/sec/led/led_pattern\n"
+            "    chmod 0664 /sys/class/sec/led/led_blink\n"
+            "    chmod 0664 /sys/class/sec/led/led_lowpower\n"
+            "    # Live config directory watched via inotify by /system/bin/s5port_keylight\n"
+            "    mkdir /data/misc/hlte_buttons 0777 root root\n"
+            "    chmod 0777 /data/misc/hlte_buttons\n"
+            "\n"
+            "on boot\n"
+            "    # Clear any bootloader/kernel blue breathing boot LED cleanly\n"
+            "    write /sys/class/sec/led/led_pattern 0\n"
+            "\n"
+            "on property:sys.boot_completed=1\n"
+            "    # Interactive CPU governor: smooth One UI animations while still idling down to 300 MHz\n"
+            "    write /sys/devices/system/cpu/cpufreq/interactive/go_hispeed_load 85\n"
+            "    write /sys/devices/system/cpu/cpufreq/interactive/hispeed_freq 1497600\n"
+            "    write /sys/devices/system/cpu/cpufreq/interactive/min_sample_time 50000\n"
+            "    write /sys/module/cpu_boost/parameters/input_boost_ms 120\n"
+            "\n"
+            "    # VM & 1 GB ZRAM tuning (optimal for 3 GB RAM + ZRAM)\n"
+            "    write /proc/sys/vm/swappiness 100\n"
+            "    write /proc/sys/vm/page-cluster 0\n"
+            "    write /proc/sys/vm/vfs_cache_pressure 80\n"
+            "    write /proc/sys/vm/dirty_background_ratio 5\n"
+            "    write /proc/sys/vm/dirty_ratio 15\n"
+            "    write /proc/sys/vm/stat_interval 10\n"
+            "\n"
+            "    # eMMC flash storage I/O overhead reduction (keeps ROW scheduler)\n"
+            "    write /sys/block/mmcblk0/queue/read_ahead_kb 256\n"
+            "    write /sys/block/mmcblk0/queue/add_random 0\n"
+            "    write /sys/block/mmcblk0/queue/iostats 0\n"
+            "\n"
+            "    # TCP responsiveness\n"
+            "    write /proc/sys/net/ipv4/tcp_fastopen 3\n"
+            "    write /proc/sys/net/ipv4/tcp_ecn 1\n"
+        )
+    add_cmds.extend([
+        f"write {tweaks_rc_local} /system/etc/init/hlte-tweaks.rc",
+        "sif /system/etc/init/hlte-tweaks.rc mode 0100644",
+        "sif /system/etc/init/hlte-tweaks.rc uid 0",
+        "sif /system/etc/init/hlte-tweaks.rc gid 0",
+    ])
+
+    # Add 1 GB ZRAM swap to /system/vendor/etc/fstab.qcom (matches S5 Stable 1.0)
+    fstab_local = os.path.join(STAGE_HLTE_VENDOR, "vendor/etc/fstab.qcom")
+    if os.path.exists(fstab_local):
+        with open(fstab_local, "r", encoding="utf-8", errors="ignore") as f:
+            ft = f.read()
+        if "/dev/block/zram0" not in ft:
+            ft = ft.rstrip() + "\n/dev/block/zram0                                    none            swap    defaults zramsize=1073741824,max_comp_streams=4,swapprio=10,notrim\n"
+            with open(fstab_local, "w", encoding="utf-8") as f:
+                f.write(ft)
+
+    # Fix CPU 100% / overheating: grant WRITE_DEVICE_CONFIG to com.google.android.gms
+    gms_perm_local = os.path.join(WORK, "privapp-permissions-google.xml")
+    subprocess.run(["debugfs", "-R", f"dump /system/etc/permissions/privapp-permissions-google.xml {gms_perm_local}", out_sys], check=True)
+    with open(gms_perm_local, "r", encoding="utf-8", errors="ignore") as f:
+        gms_xml = f.read()
+    if "android.permission.WRITE_DEVICE_CONFIG" not in gms_xml and 'package="com.google.android.gms"' in gms_xml:
+        gms_xml = gms_xml.replace(
+            'package="com.google.android.gms">',
+            'package="com.google.android.gms">\n        <permission name="android.permission.WRITE_DEVICE_CONFIG"/>',
+            1,
+        )
+        with open(gms_perm_local, "w", encoding="utf-8") as f:
+            f.write(gms_xml)
+        add_cmds.extend([
+            "rm /system/etc/permissions/privapp-permissions-google.xml",
+            f"write {gms_perm_local} /system/etc/permissions/privapp-permissions-google.xml",
+            "sif /system/etc/permissions/privapp-permissions-google.xml mode 0100644",
+            "sif /system/etc/permissions/privapp-permissions-google.xml uid 0",
+            "sif /system/etc/permissions/privapp-permissions-google.xml gid 0",
+        ])
+
+    # Fix Samsung Camera photo/video crash: replace S5 16MP (5312x2988 / 3984x2988)
+    # with Note 3 13MP imx135 supported resolutions (4128x2322 16:9 / 4128x3096 4:3)
+    cam_xml_local = os.path.join(WORK, "camera-feature.xml")
+    subprocess.run(["debugfs", "-R", f"dump /system/cameradata/camera-feature.xml {cam_xml_local}", out_sys], check=True)
+    with open(cam_xml_local, "r", encoding="utf-8", errors="ignore") as f:
+        cam_xml = f.read()
+    cam_xml = cam_xml.replace('value="5312x2988"', 'value="4128x2322"')
+    cam_xml = cam_xml.replace('snapshot-size="5312x2988"', 'snapshot-size="4128x2322"')
+    cam_xml = cam_xml.replace('value="3984x2988"', 'value="4128x3096"')
+    cam_xml = cam_xml.replace('snapshot-size="3984x2988"', 'snapshot-size="4128x3096"')
+    cam_xml = cam_xml.replace(
+        '<local name="BACK_CAMERA_PICTURE_DEFAULT_RESOLUTION" value="4128x2322" />',
+        '<local name="BACK_CAMERA_PICTURE_DEFAULT_RESOLUTION" value="4128x3096" />',
+    )
+    with open(cam_xml_local, "w", encoding="utf-8") as f:
+        f.write(cam_xml)
+    add_cmds.extend([
+        "rm /system/cameradata/camera-feature.xml",
+        f"write {cam_xml_local} /system/cameradata/camera-feature.xml",
+        "sif /system/cameradata/camera-feature.xml mode 0100644",
+        "sif /system/cameradata/camera-feature.xml uid 0",
+        "sif /system/cameradata/camera-feature.xml gid 0",
+    ])
+
+    # Add Note 3 S-Pen USP level 30 feature permission XML (enables S-Pen hover pointer cursor)
+    spen_xml_local = os.path.join(WORK, "com.sec.feature.spen_usp_level30.xml")
+    with open(spen_xml_local, "w", encoding="utf-8", newline="\n") as f:
+        f.write('<?xml version="1.0" encoding="utf-8"?>\n<permissions>\n    <feature name="com.sec.feature.spen_usp" version="30" />\n</permissions>\n')
+    add_cmds.extend([
+        f"write {spen_xml_local} /system/etc/permissions/com.sec.feature.spen_usp_level30.xml",
+        "sif /system/etc/permissions/com.sec.feature.spen_usp_level30.xml mode 0100644",
+        "sif /system/etc/permissions/com.sec.feature.spen_usp_level30.xml uid 0",
+        "sif /system/etc/permissions/com.sec.feature.spen_usp_level30.xml gid 0",
+    ])
+
+    # Auto-enable S-Pen hover cursor, Wi-Fi keep-alive, and LED indicator settings on first boot (clean & dirty flash safe)
+    spen_sh_local = os.path.join(WORK, "hlte_spen_init.sh")
+    with open(spen_sh_local, "w", encoding="utf-8", newline="\n") as f:
+        f.write(
+            "#!/system/bin/sh\n"
+            "# One-time Galaxy Note 3 (hlte) boot settings initialization\n"
+            'if [ "$(getprop persist.hlte.spen_init)" != "1" ]; then\n'
+            "    if settings put system pen_hovering 1 && settings put system pen_hovering_pointer 1; then\n"
+            "        setprop persist.hlte.spen_init 1\n"
+            "    fi\n"
+            "fi\n"
+            'if [ "$(getprop persist.hlte.wifi_sleep_fix)" != "1" ]; then\n'
+            "    if settings put global wifi_sleep_policy 2 && \\\n"
+            "       settings put global wifi_suspend_optimizations_enabled 0 && \\\n"
+            "       settings put secure wifi_adps_enable 0 && \\\n"
+            "       settings put global sem_auto_wifi_control_enabled 0; then\n"
+            "        setprop persist.hlte.wifi_sleep_fix 1\n"
+            "    fi\n"
+            "fi\n"
+            'if [ "$(getprop persist.hlte.led_init)" != "1" ]; then\n'
+            "    if settings put system led_indicator_charing 1 && \\\n"
+            "       settings put system led_indicator_low_battery 1 && \\\n"
+            "       settings put system led_indicator_missed_event 1 && \\\n"
+            "       settings put system led_indicator_voice_recording 1 && \\\n"
+            "       settings put system notification_light_pulse 1; then\n"
+            "        setprop persist.hlte.led_init 1\n"
+            "    fi\n"
+            "fi\n"
+        )
+    spen_rc_local = os.path.join(WORK, "hlte-spen.rc")
+    with open(spen_rc_local, "w", encoding="utf-8", newline="\n") as f:
+        f.write(
+            "service hlte_spen_init /system/bin/sh /system/bin/hlte_spen_init.sh\n"
+            "    user root\n"
+            "    group root system\n"
+            "    seclabel u:r:su:s0\n"
+            "    oneshot\n"
+            "    disabled\n"
+            "\n"
+            "on property:sys.boot_completed=1\n"
+            "    start hlte_spen_init\n"
+        )
+    add_cmds.extend([
+        f"write {spen_sh_local} /system/bin/hlte_spen_init.sh",
+        "sif /system/bin/hlte_spen_init.sh mode 0100755",
+        "sif /system/bin/hlte_spen_init.sh uid 0",
+        "sif /system/bin/hlte_spen_init.sh gid 2000",
+        f"write {spen_rc_local} /system/etc/init/hlte-spen.rc",
+        "sif /system/etc/init/hlte-spen.rc mode 0100644",
+        "sif /system/etc/init/hlte-spen.rc uid 0",
+        "sif /system/etc/init/hlte-spen.rc gid 0",
+    ])
+
+    # Replace S5 s5port_keylight with native Note 3 hlte_keylight:
+    # - Checks lcd-backlight/brightness for ALL devices (fixes capacitive keys glowing when screen is off)
+    # - Also listens to sec_e-pen taps (fixes capacitive keys not lighting up when tapped with S-Pen)
+    keylight_bin = os.path.join(WORK, "hlte_keylight")
+    assert os.path.exists(keylight_bin), f"Missing compiled hlte_keylight: {keylight_bin}"
+    add_cmds.extend([
+        "rm /system/bin/s5port_keylight",
+        f"write {keylight_bin} /system/bin/s5port_keylight",
+        "sif /system/bin/s5port_keylight mode 0100755",
+        "sif /system/bin/s5port_keylight uid 0",
+        "sif /system/bin/s5port_keylight gid 2000",
+    ])
+
+    # Install Note3Buttons.apk (stock One UI 2.0 styled LOS-style Buttons panel injected into Settings -> Advanced features)
+    buttons_apk = os.path.join(WORK, "Note3Buttons.apk")
+    assert os.path.exists(buttons_apk), f"Missing Note3Buttons.apk: {buttons_apk}"
+    buttons_perm_local = os.path.join(WORK, "privapp-permissions-note3buttons.xml")
+    with open(buttons_perm_local, "w", encoding="utf-8", newline="\n") as f:
+        f.write(
+            '<?xml version="1.0" encoding="utf-8"?>\n'
+            "<permissions>\n"
+            '    <privapp-permissions package="com.note3port.buttons">\n'
+            '        <permission name="android.permission.WRITE_SECURE_SETTINGS"/>\n'
+            "    </privapp-permissions>\n"
+            "</permissions>\n"
+        )
+    add_cmds.extend([
+        "mkdir /system/priv-app/Note3Buttons",
+        "sif /system/priv-app/Note3Buttons mode 040755",
+        "sif /system/priv-app/Note3Buttons uid 0",
+        "sif /system/priv-app/Note3Buttons gid 0",
+        f"write {buttons_apk} /system/priv-app/Note3Buttons/Note3Buttons.apk",
+        "sif /system/priv-app/Note3Buttons/Note3Buttons.apk mode 0100644",
+        "sif /system/priv-app/Note3Buttons/Note3Buttons.apk uid 0",
+        "sif /system/priv-app/Note3Buttons/Note3Buttons.apk gid 0",
+        f"write {buttons_perm_local} /system/etc/permissions/privapp-permissions-note3buttons.xml",
+        "sif /system/etc/permissions/privapp-permissions-note3buttons.xml mode 0100644",
+        "sif /system/etc/permissions/privapp-permissions-note3buttons.xml uid 0",
+        "sif /system/etc/permissions/privapp-permissions-note3buttons.xml gid 0",
+    ])
+    print("Prepared Note3Buttons.apk (/system/priv-app/Note3Buttons) + privapp-permissions-note3buttons.xml", flush=True)
+
+    # Replace S5 s5port_timekeep.sh with native /vendor/bin/hlte_timekeep + updated s5port-timekeep.rc:
+    # - Calls Qualcomm /vendor/lib/libtime_genoff.so (time_daemon) + saves/restores RTC offset at post-fs-data & shutdown
+    timekeep_bin = os.path.join(WORK, "hlte_timekeep")
+    timekeep_rc = os.path.join(WORK, "s5port-timekeep.rc")
+    assert os.path.exists(timekeep_bin), f"Missing compiled hlte_timekeep: {timekeep_bin}"
+    assert os.path.exists(timekeep_rc), f"Missing s5port-timekeep.rc: {timekeep_rc}"
+    add_cmds.extend([
+        f"write {timekeep_bin} /system/vendor/bin/hlte_timekeep",
+        "sif /system/vendor/bin/hlte_timekeep mode 0100755",
+        "sif /system/vendor/bin/hlte_timekeep uid 0",
+        "sif /system/vendor/bin/hlte_timekeep gid 2000",
+        "rm /system/etc/init/s5port-timekeep.rc",
+        f"write {timekeep_rc} /system/etc/init/s5port-timekeep.rc",
+        "sif /system/etc/init/s5port-timekeep.rc mode 0100644",
+        "sif /system/etc/init/s5port-timekeep.rc uid 0",
+        "sif /system/etc/init/s5port-timekeep.rc gid 0",
+    ])
+
+    # Install Mau's sec_touchkey.kl (maps Note 3 scancode 139 Menu -> APP_SWITCH Recents + vibration)
+    mau_kl = os.environ.get("SEC_TOUCHKEY_KL", os.path.join(WORK, "sec_touchkey.kl"))
+    if os.path.exists(mau_kl):
+        kl_local = os.path.join(WORK, "sec_touchkey.kl")
+        shutil.copy2(mau_kl, kl_local)
+        add_cmds.extend([
+            "rm /system/usr/keylayout/sec_touchkey.kl",
+            f"write {kl_local} /system/usr/keylayout/sec_touchkey.kl",
+            "sif /system/usr/keylayout/sec_touchkey.kl mode 0100644",
+            "sif /system/usr/keylayout/sec_touchkey.kl uid 0",
+            "sif /system/usr/keylayout/sec_touchkey.kl gid 0",
+        ])
+
+    # Fix S-Pen tapping Recents button:
+    # 1. Install Note 3's /system/usr/idc/sec_e-pen.idc from hlte
+    # 2. Create /system/usr/keylayout/sec_e-pen.kl from Generic.kl with key 139 MENU -> APP_SWITCH
+    #    (keeps S-Pen Back, side button, and all other keys intact while enabling Recents with S-Pen)
+    epen_idc_local = os.path.join(WORK, "sec_e-pen.idc")
+    subprocess.run(["debugfs", "-R", f"dump /system/usr/idc/sec_e-pen.idc {epen_idc_local}", HLTE_IMG], check=True)
+    add_cmds.extend([
+        f"write {epen_idc_local} /system/usr/idc/sec_e-pen.idc",
+        "sif /system/usr/idc/sec_e-pen.idc mode 0100644",
+        "sif /system/usr/idc/sec_e-pen.idc uid 0",
+        "sif /system/usr/idc/sec_e-pen.idc gid 0",
+    ])
+    gkl_local = os.path.join(WORK, "Generic.kl")
+    subprocess.run(["debugfs", "-R", f"dump /system/usr/keylayout/Generic.kl {gkl_local}", S5_IMG], check=True)
+    with open(gkl_local, "r", encoding="utf-8", errors="ignore") as f:
+        gkl = f.read()
+    epen_kl, n_kl = re.subn(r"^(key\s+139\s+)MENU\b", r"\1APP_SWITCH", gkl, flags=re.M)
+    assert n_kl == 1, f"Expected 1 'key 139 MENU' in Generic.kl, found {n_kl}"
+    epen_kl_local = os.path.join(WORK, "sec_e-pen.kl")
+    with open(epen_kl_local, "w", encoding="utf-8", newline="\n") as f:
+        f.write(epen_kl)
+    add_cmds.extend([
+        f"write {epen_kl_local} /system/usr/keylayout/sec_e-pen.kl",
+        "sif /system/usr/keylayout/sec_e-pen.kl mode 0100644",
+        "sif /system/usr/keylayout/sec_e-pen.kl uid 0",
+        "sif /system/usr/keylayout/sec_e-pen.kl gid 0",
+    ])
+    print("Prepared sec_e-pen.idc and sec_e-pen.kl (key 139 -> APP_SWITCH)", flush=True)
+
+    # Remove Fingerprint completely from Setup Wizard & Settings:
+    # S5 Stable 1.0 patched SecSettings.apk (SecurityUtils.hasFingerprintFeature -> true) and
+    # services.jar (BiometricFeature/FingerprintService) to force fingerprint ON for S5.
+    # Restore untouched stock J4 SecSettings.apk + services.jar (+ J4 services.{art,odex,vdex}).
+    # Also add stock J4 PhotoEditor_Q2_Lite (Gallery Photo Editor) + BeaconManager (Nearby Device Scanning).
+    j4_stage = os.path.join(WORK, "stage_j4")
+    if os.path.exists(j4_stage):
+        shutil.rmtree(j4_stage)
+    os.makedirs(j4_stage, exist_ok=True)
+    j4_replace_files = [
+        "/system/priv-app/SecSettings/SecSettings.apk",
+        "/system/framework/services.jar",
+        "/system/framework/oat/arm/services.art",
+        "/system/framework/oat/arm/services.odex",
+        "/system/framework/oat/arm/services.vdex",
+    ]
+    j4_dump_cmds = []
+    for fpath in j4_replace_files:
+        dst = os.path.join(j4_stage, fpath.lstrip("/"))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        j4_dump_cmds.append(f"dump {fpath} {dst}")
+    j4_add_apps = [
+        ("PhotoEditor_Q2_Lite", "PhotoEditor_Q2_Lite.apk"),
+        ("BeaconManager", "BeaconManager.apk"),
+    ]
+    for app_dir, apk_name in j4_add_apps:
+        fpath = f"/system/priv-app/{app_dir}/{apk_name}"
+        dst = os.path.join(j4_stage, fpath.lstrip("/"))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        j4_dump_cmds.append(f"dump {fpath} {dst}")
+    debugfs_batch(J4_IMG, j4_dump_cmds, write=False)
+    for fpath in j4_replace_files:
+        local = os.path.join(j4_stage, fpath.lstrip("/"))
+        assert os.path.exists(local) and os.path.getsize(local) > 0, f"Missing J4 file: {fpath}"
+        add_cmds.extend([
+            f"rm {fpath}",
+            f"write {local} {fpath}",
+            f"sif {fpath} mode 0100644",
+            f"sif {fpath} uid 0",
+            f"sif {fpath} gid 0",
+        ])
+    for app_dir, apk_name in j4_add_apps:
+        fpath = f"/system/priv-app/{app_dir}/{apk_name}"
+        local = os.path.join(j4_stage, fpath.lstrip("/"))
+        assert os.path.exists(local) and os.path.getsize(local) > 0, f"Missing J4 app: {fpath}"
+        add_cmds.extend([
+            f"mkdir /system/priv-app/{app_dir}",
+            f"sif /system/priv-app/{app_dir} mode 040755",
+            f"sif /system/priv-app/{app_dir} uid 0",
+            f"sif /system/priv-app/{app_dir} gid 0",
+            f"write {local} {fpath}",
+            f"sif {fpath} mode 0100644",
+            f"sif {fpath} uid 0",
+            f"sif {fpath} gid 0",
+        ])
+    print("Prepared stock J4 SecSettings, services.jar (+oat), PhotoEditor_Q2_Lite, and BeaconManager", flush=True)
+
+    # Fix Device Care -> Battery -> Battery usage crash (com.samsung.android.lool NPE on BatteryStatsManager.g.a()J):
+    # Without Exynos SDHMS, BatteryStatsManager.g (PowerUsage) is null; patch g.a()J @ 0x278bc8 to return 0L.
+    # Preserves Samsung's original META-INF platform cert (Android 10 skips full entry digest verify on /system/priv-app).
+    sm_orig = os.path.join(WORK, "SmartManager_v5.orig.apk")
+    sm_patched = os.path.join(WORK, "SmartManager_v5.patched.apk")
+    subprocess.run(["debugfs", "-R", f"dump /system/priv-app/SmartManager_v5/SmartManager_v5.apk {sm_orig}", S5_IMG], check=True)
+    with zipfile.ZipFile(sm_orig, "r") as zin, zipfile.ZipFile(sm_patched, "w") as zout:
+        for zi in zin.infolist():
+            raw = zin.read(zi.filename)
+            if zi.filename == "classes.dex":
+                dex = bytearray(raw)
+                off = 0x278bc8
+                orig_insns = bytes.fromhex("5422366e6e10097402000b001000")
+                new_insns = bytes.fromhex("1600000010000000000000000000")
+                assert dex[off:off+14] == orig_insns, f"SmartManager_v5 g.a()J mismatch: {dex[off:off+14].hex()}"
+                dex[off:off+14] = new_insns
+                # Update DEX SHA-1 signature (bytes 12..32) and Adler-32 checksum (bytes 8..12)
+                dex[12:32] = hashlib.sha1(dex[32:]).digest()
+                dex[8:12] = struct.pack("<I", zlib.adler32(dex[12:]) & 0xFFFFFFFF)
+                raw = bytes(dex)
+            nzi = zipfile.ZipInfo(filename=zi.filename, date_time=zi.date_time)
+            nzi.compress_type = zi.compress_type
+            nzi.external_attr = zi.external_attr
+            if zi.compress_type == zipfile.ZIP_STORED:
+                # 4-byte align uncompressed entries (required by Android 10 AssetManager for resources.arsc)
+                data_off = zout.fp.tell() + 30 + len(zi.filename.encode("utf-8"))
+                pad = (4 - (data_off % 4)) % 4
+                if pad:
+                    nzi.extra = b"\x00" * pad
+            zout.writestr(nzi, raw)
+    add_cmds.extend([
+        "rm /system/priv-app/SmartManager_v5/SmartManager_v5.apk",
+        f"write {sm_patched} /system/priv-app/SmartManager_v5/SmartManager_v5.apk",
+        "sif /system/priv-app/SmartManager_v5/SmartManager_v5.apk mode 0100644",
+        "sif /system/priv-app/SmartManager_v5/SmartManager_v5.apk uid 0",
+        "sif /system/priv-app/SmartManager_v5/SmartManager_v5.apk gid 0",
+    ])
+    print("Patched SmartManager_v5.apk (BatteryStatsManager.g.a()J -> return 0L)", flush=True)
+
+    # Fix SamsungCamera live effect/filter preview thumbnails on Adreno 330:
+    # All 14 ThumbnailProgram shaders in libcamera_effect_processor_jni.so use
+    # "#version 300 es" + "#extension GL_OES_EGL_image_external_essl3 : require", which
+    # Adreno 330 does not support (causing blank preview squares except GLES2 watermarks).
+    # Patch all 14 shaders in-place to valid GLSL ES 1.00 (GL_OES_EGL_image_external + texture2D),
+    # updating only the .so entry's CRC32 in-place to preserve 4096-byte alignment & Samsung cert.
+    cam_orig = os.path.join(WORK, "SamsungCamera.orig.apk")
+    cam_patched = os.path.join(WORK, "SamsungCamera.patched.apk")
+    subprocess.run(["debugfs", "-R", f"dump /system/priv-app/SamsungCamera/SamsungCamera.apk {cam_orig}", S5_IMG], check=True)
+    cam_shader_patches = [
+        (0x13f3c0,
+         "precision mediump float;uniform mat4 u_MVPMatrix;uniform mat4 u_STMatrix;"
+         "attribute vec4 a_position;attribute vec2 a_texcoord;"
+         "varying vec2 v_texcoord_left;varying vec2 v_texcoord_right;varying vec2 v_texcoord_down;varying vec2 v_texcoord_top;"
+         "uniform vec2 u_thumb_offset[4];"
+         "void main(){gl_Position=u_MVPMatrix*a_position;vec2 t=(u_STMatrix*vec4(a_texcoord,0.0,1.0)).xy;"
+         "v_texcoord_right=t+u_thumb_offset[0];v_texcoord_left=t+u_thumb_offset[1];"
+         "v_texcoord_top=t+u_thumb_offset[2];v_texcoord_down=t+u_thumb_offset[3];}"),
+        (0x13f603,
+         "#extension GL_OES_EGL_image_external : require\n"
+         "precision mediump float;uniform lowp samplerExternalOES texSampler;"
+         "varying vec2 v_texcoord_right;varying vec2 v_texcoord_left;varying vec2 v_texcoord_top;varying vec2 v_texcoord_down;"
+         "void main(){lowp vec4 c=texture2D(texSampler,v_texcoord_right);"
+         "c+=texture2D(texSampler,v_texcoord_left);c+=texture2D(texSampler,v_texcoord_top);"
+         "c+=texture2D(texSampler,v_texcoord_down);gl_FragColor=vec4(c.rgb*0.25,1.0);}"),
+        (0x13f819,
+         "precision mediump float;uniform mat4 u_MVPMatrix;uniform mat4 u_STMatrix;"
+         "attribute vec4 a_position;attribute vec2 a_texcoord;varying vec2 v_texcoord;"
+         "void main(){gl_Position=u_MVPMatrix*a_position;v_texcoord=(u_STMatrix*vec4(a_texcoord,0.0,1.0)).xy;}"),
+        (0x13f926,
+         "#extension GL_OES_EGL_image_external : require\n"
+         "precision mediump float;uniform lowp samplerExternalOES texSampler;varying vec2 v_texcoord;"
+         "void main(){gl_FragColor=vec4(texture2D(texSampler,v_texcoord).rgb,1.0);}"),
+        (0x13fa32,
+         "precision mediump float;uniform mat4 u_MVPMatrix;uniform mat4 u_STMatrix;"
+         "attribute vec4 a_position;attribute vec2 a_texcoord;attribute vec2 a_mask_texcoord;"
+         "varying vec2 v_texcoord_left;varying vec2 v_texcoord_right;varying vec2 v_texcoord_down;"
+         "varying vec2 v_texcoord_top;varying vec2 v_mask_texcoord;uniform vec2 u_thumb_offset[4];"
+         "void main(){gl_Position=u_MVPMatrix*a_position;vec2 t=(u_STMatrix*vec4(a_texcoord,0.0,1.0)).xy;"
+         "v_texcoord_right=t+u_thumb_offset[0];v_texcoord_left=t+u_thumb_offset[1];"
+         "v_texcoord_top=t+u_thumb_offset[2];v_texcoord_down=t+u_thumb_offset[3];"
+         "v_mask_texcoord=(u_STMatrix*vec4(a_mask_texcoord,0.0,1.0)).xy;}"),
+        (0x13fced,
+         "#extension GL_OES_EGL_image_external : require\n"
+         "precision mediump float;uniform lowp samplerExternalOES texSampler;uniform lowp sampler2D maskSampler;"
+         "varying vec2 v_texcoord_right;varying vec2 v_texcoord_left;varying vec2 v_texcoord_top;"
+         "varying vec2 v_texcoord_down;varying vec2 v_mask_texcoord;"
+         "void main(){if(texture2D(maskSampler,v_mask_texcoord).r==0.0)discard;"
+         "lowp vec4 c=texture2D(texSampler,v_texcoord_right)+texture2D(texSampler,v_texcoord_left)"
+         "+texture2D(texSampler,v_texcoord_top)+texture2D(texSampler,v_texcoord_down);"
+         "gl_FragColor=vec4(c.rgb*0.25,1.0);}"),
+        (0x13ff8d,
+         "precision mediump float;uniform mat4 u_MVPMatrix;uniform mat4 u_STMatrix;"
+         "attribute vec4 a_position;attribute vec2 a_texcoord;attribute vec2 a_mask_texcoord;"
+         "varying vec2 v_texcoord;varying vec2 v_mask_texcoord;"
+         "void main(){gl_Position=u_MVPMatrix*a_position;v_texcoord=(u_STMatrix*vec4(a_texcoord,0.0,1.0)).xy;"
+         "v_mask_texcoord=(u_STMatrix*vec4(a_mask_texcoord,0.0,1.0)).xy;}"),
+        (0x140112,
+         "#extension GL_OES_EGL_image_external : require\n"
+         "precision mediump float;uniform lowp samplerExternalOES texSampler;uniform lowp sampler2D maskSampler;"
+         "varying vec2 v_texcoord;varying vec2 v_mask_texcoord;"
+         "void main(){if(texture2D(maskSampler,v_mask_texcoord).r==0.0)discard;"
+         "gl_FragColor=vec4(texture2D(texSampler,v_texcoord).rgb,1.0);}"),
+        (0x1402a8,
+         "#extension GL_OES_EGL_image_external : require\n"
+         "precision mediump float;uniform lowp samplerExternalOES texSampler;uniform lowp sampler2D colorSampler;"
+         "uniform float u_level;uniform float u_bw;uniform float u_saturate;uniform float u_fade;"
+         "varying vec2 v_texcoord_right;varying vec2 v_texcoord_left;varying vec2 v_texcoord_top;varying vec2 v_texcoord_down;"
+         "vec3 image_proc(lowp vec3 color){"
+         "lowp float r=texture2D(colorSampler,vec2((color.r*255.0+0.5)/256.0,0.5)).r;"
+         "lowp float g=texture2D(colorSampler,vec2((color.g*255.0+0.5)/256.0,0.5)).g;"
+         "lowp float b=texture2D(colorSampler,vec2((color.b*255.0+0.5)/256.0,0.5)).b;"
+         "lowp vec3 nc=vec3(r,g,b);float intensity=u_level;"
+         "if(u_bw==0.0){nc=mix(color,nc,intensity);intensity=u_saturate;}"
+         "lowp float lum=nc.r*0.299+nc.g*0.587+nc.b*0.114;"
+         "return mix(nc,vec3(lum),intensity);}"
+         "void main(){lowp vec4 c=texture2D(texSampler,v_texcoord_right)+texture2D(texSampler,v_texcoord_left)"
+         "+texture2D(texSampler,v_texcoord_top)+texture2D(texSampler,v_texcoord_down);"
+         "lowp vec3 nc=image_proc(clamp(c.rgb*0.25,0.0,1.0));"
+         "gl_FragColor=vec4(mix(nc,vec3(1.0),u_fade),1.0);}"),
+        (0x1407fa,
+         "#extension GL_OES_EGL_image_external : require\n"
+         "precision mediump float;uniform lowp samplerExternalOES texSampler;uniform lowp sampler2D colorSampler;"
+         "uniform float u_level;uniform float u_bw;uniform float u_saturate;uniform float u_fade;"
+         "varying vec2 v_texcoord;"
+         "vec3 image_proc(lowp vec3 color){"
+         "lowp float r=texture2D(colorSampler,vec2((color.r*255.0+0.5)/256.0,0.5)).r;"
+         "lowp float g=texture2D(colorSampler,vec2((color.g*255.0+0.5)/256.0,0.5)).g;"
+         "lowp float b=texture2D(colorSampler,vec2((color.b*255.0+0.5)/256.0,0.5)).b;"
+         "lowp vec3 nc=vec3(r,g,b);float intensity=u_level;"
+         "if(u_bw==0.0){nc=mix(color,nc,intensity);intensity=u_saturate;}"
+         "lowp float lum=nc.r*0.299+nc.g*0.587+nc.b*0.114;"
+         "return mix(nc,vec3(lum),intensity);}"
+         "void main(){lowp vec4 c=texture2D(texSampler,v_texcoord);"
+         "lowp vec3 nc=image_proc(clamp(c.rgb,0.0,1.0));"
+         "gl_FragColor=vec4(mix(nc,vec3(1.0),u_fade),1.0);}"),
+        (0x140c63,
+         "#extension GL_OES_EGL_image_external : require\n"
+         "precision mediump float;uniform lowp samplerExternalOES texSampler;uniform lowp sampler2D colorSampler;"
+         "varying vec2 v_texcoord_right;varying vec2 v_texcoord_left;varying vec2 v_texcoord_top;varying vec2 v_texcoord_down;"
+         "vec4 lookup_table(vec4 color){float bc=clamp(color.b,0.01,0.99)*63.0;"
+         "vec2 q1;q1.y=floor(bc/8.0);q1.x=floor(bc)-(q1.y*8.0);"
+         "vec2 q2;q2.y=floor(ceil(bc)/8.0);q2.x=ceil(bc)-(q2.y*8.0);"
+         "vec2 rg;rg.x=clamp(0.5/512.0+(0.125-0.5/512.0)*color.r,0.001,0.123);"
+         "rg.y=clamp(0.5/512.0+(0.125-0.5/512.0)*color.g,0.001,0.123);"
+         "lowp vec4 c1=texture2D(colorSampler,q1*0.125+rg);"
+         "lowp vec4 c2=texture2D(colorSampler,q2*0.125+rg);"
+         "return mix(c1,c2,fract(bc));}"
+         "void main(){lowp vec4 c=texture2D(texSampler,v_texcoord_right)+texture2D(texSampler,v_texcoord_left)"
+         "+texture2D(texSampler,v_texcoord_top)+texture2D(texSampler,v_texcoord_down);"
+         "gl_FragColor=vec4(lookup_table(c*0.25).rgb,1.0);}"),
+        (0x141236,
+         "#extension GL_OES_EGL_image_external : require\n"
+         "precision mediump float;uniform lowp samplerExternalOES texSampler;uniform lowp sampler2D colorSampler;"
+         "varying vec2 v_texcoord;"
+         "vec4 lookup_table(vec4 color){float bc=clamp(color.b,0.01,0.99)*63.0;"
+         "vec2 q1;q1.y=floor(bc/8.0);q1.x=floor(bc)-(q1.y*8.0);"
+         "vec2 q2;q2.y=floor(ceil(bc)/8.0);q2.x=ceil(bc)-(q2.y*8.0);"
+         "vec2 rg;rg.x=clamp(0.5/512.0+(0.125-0.5/512.0)*color.r,0.001,0.123);"
+         "rg.y=clamp(0.5/512.0+(0.125-0.5/512.0)*color.g,0.001,0.123);"
+         "lowp vec4 c1=texture2D(colorSampler,q1*0.125+rg);"
+         "lowp vec4 c2=texture2D(colorSampler,q2*0.125+rg);"
+         "return mix(c1,c2,fract(bc));}"
+         "void main(){gl_FragColor=vec4(lookup_table(texture2D(texSampler,v_texcoord)).rgb,1.0);}"),
+        (0x1416fd,
+         "#extension GL_OES_EGL_image_external : require\n"
+         "precision mediump float;uniform lowp samplerExternalOES texSampler;uniform lowp sampler2D colorSampler;"
+         "uniform lowp sampler2D maskSampler;varying vec2 v_mask_texcoord;"
+         "varying vec2 v_texcoord_right;varying vec2 v_texcoord_left;varying vec2 v_texcoord_top;varying vec2 v_texcoord_down;"
+         "vec4 lookup_table(lowp vec4 color){float bc=clamp(color.b,0.01,0.99)*63.0;"
+         "vec2 q1;q1.y=floor(bc/8.0);q1.x=floor(bc)-(q1.y*8.0);"
+         "vec2 q2;q2.y=floor(ceil(bc)/8.0);q2.x=ceil(bc)-(q2.y*8.0);"
+         "vec2 rg;rg.x=clamp(0.5/512.0+(0.125-0.5/512.0)*color.r,0.001,0.123);"
+         "rg.y=clamp(0.5/512.0+(0.125-0.5/512.0)*color.g,0.001,0.123);"
+         "lowp vec4 c1=texture2D(colorSampler,q1*0.125+rg);"
+         "lowp vec4 c2=texture2D(colorSampler,q2*0.125+rg);"
+         "return mix(c1,c2,fract(bc));}"
+         "void main(){if(texture2D(maskSampler,v_mask_texcoord).r==0.0)discard;"
+         "lowp vec4 c=texture2D(texSampler,v_texcoord_right)+texture2D(texSampler,v_texcoord_left)"
+         "+texture2D(texSampler,v_texcoord_top)+texture2D(texSampler,v_texcoord_down);"
+         "gl_FragColor=vec4(lookup_table(c*0.25).rgb,1.0);}"),
+        (0x141d5f,
+         "#extension GL_OES_EGL_image_external : require\n"
+         "precision mediump float;uniform lowp samplerExternalOES texSampler;uniform lowp sampler2D colorSampler;"
+         "uniform lowp sampler2D maskSampler;varying vec2 v_texcoord;varying vec2 v_mask_texcoord;"
+         "vec4 lookup_table(lowp vec4 color){float bc=clamp(color.b,0.01,0.99)*63.0;"
+         "vec2 q1;q1.y=floor(bc/8.0);q1.x=floor(bc)-(q1.y*8.0);"
+         "vec2 q2;q2.y=floor(ceil(bc)/8.0);q2.x=ceil(bc)-(q2.y*8.0);"
+         "vec2 rg;rg.x=clamp(0.5/512.0+(0.125-0.5/512.0)*color.r,0.001,0.123);"
+         "rg.y=clamp(0.5/512.0+(0.125-0.5/512.0)*color.g,0.001,0.123);"
+         "lowp vec4 c1=texture2D(colorSampler,q1*0.125+rg);"
+         "lowp vec4 c2=texture2D(colorSampler,q2*0.125+rg);"
+         "return mix(c1,c2,fract(bc));}"
+         "void main(){if(texture2D(maskSampler,v_mask_texcoord).r==0.0)discard;"
+         "gl_FragColor=vec4(lookup_table(texture2D(texSampler,v_texcoord)).rgb,1.0);}"),
+    ]
+    with open(cam_orig, "rb") as f:
+        cam_bytes = bytearray(f.read())
+    with zipfile.ZipFile(cam_orig, "r") as zcam:
+        zi_so = zcam.getinfo("lib/armeabi-v7a/libcamera_effect_processor_jni.so")
+        assert zi_so.compress_type == zipfile.ZIP_STORED
+        lh_off = zi_so.header_offset
+        fn_len, ex_len = struct.unpack_from("<HH", cam_bytes, lh_off + 26)
+        so_data_off = lh_off + 30 + fn_len + ex_len
+        assert so_data_off % 4096 == 0, f"libcamera_effect_processor_jni.so not 4K aligned: {hex(so_data_off)}"
+        old_so_crc = zi_so.CRC
+        so_buf = bytearray(cam_bytes[so_data_off : so_data_off + zi_so.file_size])
+    for sh_off, new_sh in cam_shader_patches:
+        sh_end = so_buf.index(0, sh_off)
+        orig_len = sh_end - sh_off
+        assert so_buf[sh_off:sh_off+15] == b"#version 300 es", f"Unexpected shader @{hex(sh_off)}"
+        nb = new_sh.encode("ascii")
+        assert len(nb) <= orig_len, f"Patched shader @{hex(sh_off)} too long ({len(nb)} > {orig_len})"
+        so_buf[sh_off : sh_off + len(nb)] = nb
+        so_buf[sh_off + len(nb) : sh_end] = b"\x00" * (orig_len - len(nb))
+    assert b"essl3" not in so_buf, "GL_OES_EGL_image_external_essl3 still present!"
+    new_so_crc = zlib.crc32(so_buf) & 0xFFFFFFFF
+    cam_bytes[so_data_off : so_data_off + len(so_buf)] = so_buf
+    assert struct.unpack_from("<I", cam_bytes, lh_off + 14)[0] == old_so_crc
+    struct.pack_into("<I", cam_bytes, lh_off + 14, new_so_crc)
+    so_name_b = b"lib/armeabi-v7a/libcamera_effect_processor_jni.so"
+    cd_pos = cam_bytes.rfind(so_name_b)
+    cd_hdr = cam_bytes.rfind(b"PK\x01\x02", 0, cd_pos)
+    assert struct.unpack_from("<I", cam_bytes, cd_hdr + 16)[0] == old_so_crc
+    struct.pack_into("<I", cam_bytes, cd_hdr + 16, new_so_crc)
+    with open(cam_patched, "wb") as f:
+        f.write(cam_bytes)
+    with zipfile.ZipFile(cam_patched, "r") as zchk:
+        assert zchk.testzip() is None, "Patched SamsungCamera.apk ZIP check failed"
+    add_cmds.extend([
+        "rm /system/priv-app/SamsungCamera/SamsungCamera.apk",
+        f"write {cam_patched} /system/priv-app/SamsungCamera/SamsungCamera.apk",
+        "sif /system/priv-app/SamsungCamera/SamsungCamera.apk mode 0100644",
+        "sif /system/priv-app/SamsungCamera/SamsungCamera.apk uid 0",
+        "sif /system/priv-app/SamsungCamera/SamsungCamera.apk gid 0",
+    ])
+    print("Patched SamsungCamera.apk (14 ThumbnailProgram shaders -> GLSL ES 1.00 for Adreno 330)", flush=True)
+
+    # Restore Dual Messenger (DAAgent.apk from stock J4) + unlock ALL user-installed apps:
+    # 1. Patch com.samsung.bbccommon.jar PmWrapper.getPossibleDualAppPackages to return all enabled
+    #    user-installed apps ((flags & FLAG_SYSTEM) == 0 && enabled) instead of only the 19 whitelisted apps.
+    # 2. Patch DAAgent.apk DualAppManager.deleteOrDisableWhitelistPackage & CreateDualIM.onCreate to bypass
+    #    isWhitelistedPackage so cloning and uninstalling any user app works cleanly (keeping package install
+    #    notifications restricted to official messengers so Play Store installs don't spam).
+    bbc_orig = os.path.join(WORK, "com.samsung.bbccommon.orig.jar")
+    bbc_patched = os.path.join(WORK, "com.samsung.bbccommon.patched.jar")
+    subprocess.run(["debugfs", "-R", f"dump /system/framework/com.samsung.bbccommon.jar {bbc_orig}", S5_IMG], check=True)
+    with zipfile.ZipFile(bbc_orig, "r") as zin, zipfile.ZipFile(bbc_patched, "w") as zout:
+        for zi in zin.infolist():
+            raw = zin.read(zi.filename)
+            if zi.filename == "classes.dex":
+                dex = bytearray(raw)
+                p_off = 0x7910 + 16 + 0x28
+                orig_slice = bytes.fromhex(
+                    "71007a0100000c02600339006e20600031000c0338022b002124120535452700"
+                    "460602057210520303000c0772104e0307000a083808180072104f0307000c08"
+                    "1f082600548904006e201d0369000a093809090055890200380905006e204603"
+                    "600028e5d805050128da1100"
+                )
+                assert dex[p_off : p_off + len(orig_slice)] == orig_slice, "bbccommon.jar getPossibleDualAppPackages mismatch!"
+                new_body = bytes.fromhex(
+                    "60033900"      # sget v3, GET_APPLICATION_FLAG
+                    "6e2060003100"  # invoke-virtual {v1, v3}, PM.getInstalledApplications
+                    "0c03"          # move-result-object v3
+                    "38032200"      # if-eqz v3, -> +0x78 (return v0)
+                    "721052030300"  # invoke-interface {v3}, List.iterator
+                    "0c07"          # move-result-object v7
+                    "72104e030700"  # invoke-interface {v7}, Iterator.hasNext
+                    "0a08"          # move-result v8
+                    "38081800"      # if-eqz v8, -> +0x78 (return v0)
+                    "72104f030700"  # invoke-interface {v7}, Iterator.next
+                    "0c08"          # move-result-object v8
+                    "1f082600"      # check-cast v8, ApplicationInfo
+                    "55890200"      # iget-boolean v9, v8, enabled
+                    "3809f2ff"      # if-eqz v9, -> +0x40 (next)
+                    "52890300"      # iget v9, v8, flags
+                    "dd090901"      # and-int/lit8 v9, v9, 1 (FLAG_SYSTEM)
+                    "3909ecff"      # if-nez v9, -> +0x40 (next)
+                    "54890400"      # iget-object v9, v8, packageName
+                    "6e2046039000"  # invoke-virtual {v0, v9}, ArrayList.add
+                    "28e5"          # goto -> +0x40
+                    "1100"          # return-object v0
+                )
+                new_slice = new_body + (b"\x00" * (len(orig_slice) - len(new_body)))
+                dex[p_off : p_off + len(orig_slice)] = new_slice
+                dex[12:32] = hashlib.sha1(dex[32:]).digest()
+                dex[8:12] = struct.pack("<I", zlib.adler32(dex[12:]) & 0xFFFFFFFF)
+                raw = bytes(dex)
+            nzi = zipfile.ZipInfo(filename=zi.filename, date_time=zi.date_time)
+            nzi.compress_type = zi.compress_type
+            nzi.external_attr = zi.external_attr
+            zout.writestr(nzi, raw)
+    add_cmds.extend([
+        "rm /system/framework/com.samsung.bbccommon.jar",
+        f"write {bbc_patched} /system/framework/com.samsung.bbccommon.jar",
+        "sif /system/framework/com.samsung.bbccommon.jar mode 0100644",
+        "sif /system/framework/com.samsung.bbccommon.jar uid 0",
+        "sif /system/framework/com.samsung.bbccommon.jar gid 0",
+    ])
+
+    da_orig = os.path.join(WORK, "DAAgent.orig.apk")
+    da_patched = os.path.join(WORK, "DAAgent.patched.apk")
+    subprocess.run(["debugfs", "-R", f"dump /system/app/DAAgent/DAAgent.apk {da_orig}", J4_IMG], check=True)
+    with zipfile.ZipFile(da_orig, "r") as zin, zipfile.ZipFile(da_patched, "w") as zout:
+        for zi in zin.infolist():
+            raw = zin.read(zi.filename)
+            if zi.filename == "classes.dex":
+                dex = bytearray(raw)
+                # 1. DualAppManager.deleteOrDisableWhitelistPackage (+0x38): if-nez v0,+0x1c -> goto/16 +0x1c
+                o1 = 0x150aa4 + 16 + 0x38
+                assert dex[o1:o1+4] == bytes.fromhex("39001c00"), f"DAAgent o1 mismatch: {dex[o1:o1+4].hex()}"
+                dex[o1:o1+4] = bytes.fromhex("29001c00")
+                # 2. CreateDualIM.onCreate (+0x58): if-nez v1,+0x1c -> goto/16 +0x1c
+                o2 = 0x14f90c + 16 + 0x58
+                assert dex[o2:o2+4] == bytes.fromhex("39011c00"), f"DAAgent o2 mismatch: {dex[o2:o2+4].hex()}"
+                dex[o2:o2+4] = bytes.fromhex("29001c00")
+                dex[12:32] = hashlib.sha1(dex[32:]).digest()
+                dex[8:12] = struct.pack("<I", zlib.adler32(dex[12:]) & 0xFFFFFFFF)
+                raw = bytes(dex)
+            nzi = zipfile.ZipInfo(filename=zi.filename, date_time=zi.date_time)
+            nzi.compress_type = zi.compress_type
+            nzi.external_attr = zi.external_attr
+            if zi.compress_type == zipfile.ZIP_STORED:
+                data_off = zout.fp.tell() + 30 + len(zi.filename.encode("utf-8"))
+                pad = (4 - (data_off % 4)) % 4
+                if pad:
+                    nzi.extra = b"\x00" * pad
+            zout.writestr(nzi, raw)
+    add_cmds.extend([
+        "mkdir /system/app/DAAgent",
+        "sif /system/app/DAAgent mode 040755",
+        "sif /system/app/DAAgent uid 0",
+        "sif /system/app/DAAgent gid 0",
+        f"write {da_patched} /system/app/DAAgent/DAAgent.apk",
+        "sif /system/app/DAAgent/DAAgent.apk mode 0100644",
+        "sif /system/app/DAAgent/DAAgent.apk uid 0",
+        "sif /system/app/DAAgent/DAAgent.apk gid 0",
+    ])
+    print("Restored Dual Messenger (DAAgent.apk) + patched com.samsung.bbccommon.jar for ALL user apps", flush=True)
+
+    # Fix About phone -> Status -> Wi-Fi MAC address ("Unknown") + faster Wi-Fi turn-on:
+    # hlte's legacy Broadcom bcmdhd HAL does not implement IWifiStaIface@1.3::getFactoryMacAddress().
+    # Because J4 framework-res sets config_wifi_connected_mac_randomization_supported=true,
+    # ClientModeImpl.getFactoryMacAddress() returns null instead of falling back to WifiNative.getMacAddress(),
+    # AND ClientModeImpl attempts failing MAC randomization on every turn-on/connect.
+    # Patch mConnectedMacRandomzationSupported = false and always allow getMacAddress() fallback.
+    wifi_orig = os.path.join(WORK, "wifi-service.orig.jar")
+    wifi_patched = os.path.join(WORK, "wifi-service.patched.jar")
+    subprocess.run(["debugfs", "-R", f"dump /system/framework/wifi-service.jar {wifi_orig}", S5_IMG], check=True)
+    with zipfile.ZipFile(wifi_orig, "r") as zin, zipfile.ZipFile(wifi_patched, "w") as zout:
+        for zi in zin.infolist():
+            raw = zin.read(zi.filename)
+            if zi.filename == "classes.dex":
+                dex = bytearray(raw)
+                # 1. ClientModeImpl.<init> (+0x98c): move-result v0 (0a00) -> const/4 v0, 0 (1200)
+                w1 = 0x15e034 + 16 + 0x98c
+                assert dex[w1:w1+6] == bytes.fromhex("0a005c10900c"), f"wifi-service w1 mismatch: {dex[w1:w1+6].hex()}"
+                dex[w1:w1+2] = bytes.fromhex("1200")
+                # 2. ClientModeImpl.getFactoryMacAddress (+0x22): if-nez v1, +0xb (39010b00) -> nop; nop (00000000)
+                w2 = 0x15bcb8 + 16 + 0x22
+                assert dex[w2:w2+4] == bytes.fromhex("39010b00"), f"wifi-service w2 mismatch: {dex[w2:w2+4].hex()}"
+                dex[w2:w2+4] = bytes.fromhex("00000000")
+                dex[12:32] = hashlib.sha1(dex[32:]).digest()
+                dex[8:12] = struct.pack("<I", zlib.adler32(dex[12:]) & 0xFFFFFFFF)
+                raw = bytes(dex)
+            nzi = zipfile.ZipInfo(filename=zi.filename, date_time=zi.date_time)
+            nzi.compress_type = zi.compress_type
+            nzi.external_attr = zi.external_attr
+            zout.writestr(nzi, raw)
+    add_cmds.extend([
+        "rm /system/framework/wifi-service.jar",
+        f"write {wifi_patched} /system/framework/wifi-service.jar",
+        "sif /system/framework/wifi-service.jar mode 0100644",
+        "sif /system/framework/wifi-service.jar uid 0",
+        "sif /system/framework/wifi-service.jar gid 0",
+    ])
+    print("Patched wifi-service.jar (fixed Wi-Fi MAC address in About phone + disabled unsupported MAC randomization)", flush=True)
+
+    # Patch hlte /system/vendor/etc/init/hw/init.qcom.rc for faster One UI 2.0 Wi-Fi startup:
+    # 1. Declare ISupplicant@1.2 and ISehSupplicant@2.0 on service wpa_supplicant so hwservicemanager
+    #    starts wpa_supplicant immediately on the first One UI 2.0 HIDL request without timeout fallback.
+    # 2. Create /data/vendor/conn for vendor.samsung.hardware.wifi@2.0-service (ISehWifi).
+    iq_rc = os.path.join(STAGE_HLTE_VENDOR, "vendor/etc/init/hw/init.qcom.rc")
+    if os.path.exists(iq_rc):
+        with open(iq_rc, "r", encoding="utf-8", errors="ignore") as f:
+            iq_txt = f.read()
+        if "android.hardware.wifi.supplicant@1.2::ISupplicant" not in iq_txt:
+            iq_txt = iq_txt.replace(
+                "    interface android.hardware.wifi.supplicant@1.1::ISupplicant default\n",
+                "    interface android.hardware.wifi.supplicant@1.1::ISupplicant default\n"
+                "    interface android.hardware.wifi.supplicant@1.2::ISupplicant default\n"
+                "    interface vendor.samsung.hardware.wifi.supplicant@2.0::ISehSupplicant default\n",
+                1,
+            )
+        if "/data/vendor/conn" not in iq_txt:
+            iq_txt = iq_txt.replace(
+                "    mkdir /data/vendor/wifi 0770 wifi wifi\n",
+                "    mkdir /data/vendor/wifi 0770 wifi wifi\n"
+                "    mkdir /data/vendor/conn 0770 wifi wifi\n",
+                1,
+            )
+        with open(iq_rc, "w", encoding="utf-8", newline="\n") as f:
+            f.write(iq_txt)
+        print("Patched init.qcom.rc (ISupplicant@1.2 + ISehSupplicant@2.0 + /data/vendor/conn)", flush=True)
+
+    # Reduce verbose Samsung Bluetooth trace logging in /system/etc/bluetooth/bt_stack.conf
+    bt_conf_local = os.path.join(WORK, "bt_stack.conf")
+    subprocess.run(["debugfs", "-R", f"dump /system/etc/bluetooth/bt_stack.conf {bt_conf_local}", S5_IMG], check=True)
+    with open(bt_conf_local, "r", encoding="utf-8", errors="ignore") as f:
+        bt_txt = f.read()
+    bt_txt = bt_txt.replace("TRC_BTM=3", "TRC_BTM=2")
+    bt_txt = bt_txt.replace("TRC_SDP=4", "TRC_SDP=2")
+    bt_txt = bt_txt.replace("TRC_BTAPP=4", "TRC_BTAPP=2")
+    bt_txt = bt_txt.replace("EWP_LogEnable=true", "EWP_LogEnable=false")
+    with open(bt_conf_local, "w", encoding="utf-8", newline="\n") as f:
+        f.write(bt_txt)
+    add_cmds.extend([
+        "rm /system/etc/bluetooth/bt_stack.conf",
+        f"write {bt_conf_local} /system/etc/bluetooth/bt_stack.conf",
+        "sif /system/etc/bluetooth/bt_stack.conf mode 0100644",
+        "sif /system/etc/bluetooth/bt_stack.conf uid 0",
+        "sif /system/etc/bluetooth/bt_stack.conf gid 0",
+    ])
+    print("Tuned /system/etc/bluetooth/bt_stack.conf (disabled verbose BT tracing)", flush=True)
+
+    # Fix GApps login crash: install LineageOS AOSP WebView into /system/app/webview
+    wv_stage = os.path.join(WORK, "stage_hlte_webview")
+    if os.path.exists(wv_stage):
+        shutil.rmtree(wv_stage)
+    os.makedirs(wv_stage, exist_ok=True)
+    subprocess.run(["debugfs", "-R", f"rdump /system/product/app/webview {wv_stage}", HLTE_IMG], check=False)
+    wv_apk = os.path.join(wv_stage, "webview/webview.apk")
+    if os.path.exists(wv_apk):
+        add_cmds.extend([
+            "mkdir /system/app/webview",
+            "sif /system/app/webview mode 040755",
+            "sif /system/app/webview uid 0",
+            "sif /system/app/webview gid 0",
+            f"write {wv_apk} /system/app/webview/webview.apk",
+            "sif /system/app/webview/webview.apk mode 0100644",
+            "sif /system/app/webview/webview.apk uid 0",
+            "sif /system/app/webview/webview.apk gid 0",
+        ])
+
+    # Patch /system/vendor/build.prop:
+    # 1. Match fingerprint to system to eliminate "There is an internal problem with your device" popup
+    # 2. Add qemu.hw.mainkeys=1 to hide the 3-button software navbar on Note 3
+    vbp_local = os.path.join(STAGE_HLTE_VENDOR, "vendor/build.prop")
+    if os.path.exists(vbp_local):
+        with open(vbp_local, "r", encoding="utf-8", errors="ignore") as f:
+            vlines = f.readlines()
+        new_vlines = []
+        has_mainkeys = False
+        fp = "samsung/j4ltejx/j4lte:10/QP1A.190711.020/J400FXXU9CVF1:user/release-keys"
+        for l in vlines:
+            if l.startswith("ro.vendor.build.fingerprint="):
+                new_vlines.append(f"ro.vendor.build.fingerprint={fp}\n")
+            elif l.startswith("ro.bootimage.build.fingerprint="):
+                new_vlines.append(f"ro.bootimage.build.fingerprint={fp}\n")
+            elif l.startswith("ro.product.vendor.model="):
+                new_vlines.append("ro.product.vendor.model=SM-N9005\n")
+            elif l.startswith("qemu.hw.mainkeys="):
+                new_vlines.append("qemu.hw.mainkeys=1\n")
+                has_mainkeys = True
+            else:
+                new_vlines.append(l)
+        if not has_mainkeys:
+            new_vlines.append("qemu.hw.mainkeys=1\n")
+        with open(vbp_local, "w", encoding="utf-8") as f:
+            f.writelines(new_vlines)
+
+    # Also match ro.odm.build.fingerprint in /system/vendor/odm/etc/build.prop
+    # (mismatch here causes "There's an internal problem with your device" popup)
+    odm_bp = os.path.join(STAGE_HLTE_VENDOR, "vendor/odm/etc/build.prop")
+    if os.path.exists(odm_bp):
+        with open(odm_bp, "r", encoding="utf-8", errors="ignore") as f:
+            olines = f.readlines()
+        fp = "samsung/j4ltejx/j4lte:10/QP1A.190711.020/J400FXXU9CVF1:user/release-keys"
+        new_olines = []
+        for l in olines:
+            if l.startswith("ro.odm.build.fingerprint="):
+                new_olines.append(f"ro.odm.build.fingerprint={fp}\n")
+            elif l.startswith("ro.product.odm.model="):
+                new_olines.append("ro.product.odm.model=SM-N9005\n")
+            else:
+                new_olines.append(l)
+        with open(odm_bp, "w", encoding="utf-8") as f:
+            f.writelines(new_olines)
+
+    # Replace S5 wallpapers with Galaxy Note 3 stock wallpapers
+    wp_root = os.path.join(WORK, "wallpapers/hlte-wallpaper-res")
+    wp_apk = os.path.join(wp_root, "wallpaper-res.apk")
+    wp_media = os.path.join(wp_root, "rom_media")
+    if os.path.exists(wp_apk):
+        add_cmds.extend([
+            "rm /system/priv-app/wallpaper-res/wallpaper-res.apk",
+            f"write {wp_apk} /system/priv-app/wallpaper-res/wallpaper-res.apk",
+            "sif /system/priv-app/wallpaper-res/wallpaper-res.apk mode 0100644",
+            "sif /system/priv-app/wallpaper-res/wallpaper-res.apk uid 0",
+            "sif /system/priv-app/wallpaper-res/wallpaper-res.apk gid 0",
+        ])
+    if os.path.isdir(wp_media):
+        # Remove old S5 wallpaper files first
+        old_wp_cmds = debugfs_rm_rf(out_sys, "/system/media/s5_wallpapers")
+        if old_wp_cmds:
+            debugfs_batch(out_sys, old_wp_cmds, write=True)
+        add_cmds.extend([
+            "mkdir /system/media/s5_wallpapers",
+            "sif /system/media/s5_wallpapers mode 040755",
+            "sif /system/media/s5_wallpapers uid 0",
+            "sif /system/media/s5_wallpapers gid 0",
+        ])
+        for fname in sorted(os.listdir(wp_media)):
+            fpath = os.path.join(wp_media, fname)
+            if os.path.isfile(fpath):
+                dst = f"/system/media/s5_wallpapers/{fname}"
+                add_cmds.extend([
+                    f"write {fpath} {dst}",
+                    f"sif {dst} mode 0100644",
+                    f"sif {dst} uid 0",
+                    f"sif {dst} gid 0",
+                ])
+
+    print(f"Applying {len(add_cmds)} debugfs write commands...", flush=True)
+    debugfs_batch(out_sys, add_cmds, write=True)
+
+    print("\n=== Step 5: Checking and shrinking ext4 image cleanly ===", flush=True)
+    run(["e2fsck", "-f", "-y", out_sys], check=False)
+    p_out = subprocess.run(["resize2fs", "-P", out_sys], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
+    min_blocks = int(p_out.stdout.strip().split(":")[-1].strip())
+    # Add 64 MiB (16384 blocks) headroom, capped at TARGET_BLOCKS (2300 MiB)
+    target = min(min_blocks + 16384, TARGET_BLOCKS)
+    # Round up to multiple of 256 blocks (1 MiB)
+    target = ((target + 255) // 256) * 256
+    target = min(target, TARGET_BLOCKS)
+    print(f"Minimum blocks: {min_blocks}, resizing to {target} blocks ({target * 4096 / (1024*1024):.1f} MiB)", flush=True)
+    run(["resize2fs", out_sys, str(target)])
+    run(["e2fsck", "-f", "-y", out_sys], check=False)
+    sz = os.path.getsize(out_sys)
+    print(f"Final system.img size: {sz} bytes ({sz / (1024*1024):.2f} MiB)", flush=True)
+    assert sz <= 2415919104, f"system.img too large: {sz}"
+    return out_sys
+
+
+def md5_file(path):
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        while True:
+            chunk = f.read(1024 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def package_zip(out_boot, out_sys):
+    print("\n=== Step 6: Computing MD5s and compressing system.img.gz ===", flush=True)
+    boot_size = os.path.getsize(out_boot)
+    boot_md5 = md5_file(out_boot)
+    sys_size = os.path.getsize(out_sys)
+    sys_md5 = md5_file(out_sys)
+    sys_mib = sys_size // (1024 * 1024)
+
+    sys_gz = os.path.join(OUT_DIR, "system.img.gz")
+    with open(sys_gz, "wb") as gz_out:
+        subprocess.run(["gzip", "-c", "-1", out_sys], stdout=gz_out, check=True)
+    print(f"Compressed system.img.gz: {os.path.getsize(sys_gz) / (1024*1024):.1f} MiB", flush=True)
+
+    zip_stage = os.path.join(WORK, "zip_stage")
+    if os.path.exists(zip_stage):
+        shutil.rmtree(zip_stage)
+    os.makedirs(os.path.join(zip_stage, "META-INF/com/google/android"), exist_ok=True)
+
+    shutil.copy2(out_boot, os.path.join(zip_stage, "boot.img"))
+    shutil.copy2(sys_gz, os.path.join(zip_stage, "system.img.gz"))
+
+    with open(os.path.join(zip_stage, "hlteport.md5"), "w") as f:
+        f.write(f"BOOT_MD5={boot_md5}\n")
+        f.write(f"BOOT_SIZE={boot_size}\n")
+        f.write(f"SYS_MD5={sys_md5}\n")
+        f.write(f"SYS_SIZE={sys_size}\n")
+        f.write(f"SYS_MIB={sys_mib}\n")
+
+    with open(os.path.join(zip_stage, "META-INF/com/google/android/updater-script"), "w") as f:
+        f.write("# dummy (installer is update-binary)\n")
+
+    update_binary = f"""#!/sbin/sh
+# TWRP installer: One UI 2.0 (Android 10) for Galaxy Note 3 SM-N9005 (hlte).
+# Based on LineageOS 17.1 hlte kernel/vendor + 32-bit One UI 2.0 system.
+OUTFD=$2
+ZIP=$3
+ui_print() {{ echo "ui_print $1" > /proc/self/fd/$OUTFD; echo "ui_print" > /proc/self/fd/$OUTFD; }}
+abort() {{ ui_print " "; ui_print "ERROR: $1"; exit 1; }}
+md5of() {{ head -c "$2" "$1" | md5sum | cut -d' ' -f1; }}
+
+ui_print "=========================================="
+ui_print " One UI 2.0 for Galaxy Note 3 (SM-N9005)"
+ui_print "              Stable 1.0"
+ui_print "=========================================="
+
+BL=$(getprop ro.boot.bootloader)
+DEV=$(getprop ro.product.device)
+case "$BL" in
+  N9005*) ui_print "Device: SM-N9005 (bootloader $BL)";;
+  *)
+    case "$DEV" in
+      hlte|hltexx) ui_print "Device: $DEV (bootloader $BL)";;
+      *) abort "Unsupported device (bootloader='$BL', device='$DEV'). SM-N9005 (hlte) only. Nothing was written.";;
+    esac
+    ;;
+esac
+
+B=/dev/block/platform/msm_sdcc.1/by-name
+SYS=$B/system; BOOT=$B/boot
+[ -b "$SYS" ] && [ -b "$BOOT" ] || abort "system/boot partition not found. Nothing was written."
+
+TMP=/tmp/hlteport; rm -rf $TMP; mkdir -p $TMP
+unzip -o -q "$ZIP" hlteport.md5 -d $TMP || abort "corrupted ZIP (hlteport.md5 missing). Nothing was written."
+. $TMP/hlteport.md5
+
+# Compare in MiB to avoid 32-bit signed integer overflow (>2147483647 bytes)
+PART_BYTES=$(blockdev --getsize64 $SYS)
+PART_MIB=$(awk "BEGIN {{ printf \\"%d\\", $PART_BYTES / 1048576 }}")
+ui_print "System partition: ${{PART_MIB}} MiB (ROM needs ${{SYS_MIB}} MiB)"
+[ "$PART_MIB" -ge "$SYS_MIB" ] || abort "system partition too small (${{PART_MIB}} MiB < ${{SYS_MIB}} MiB). Nothing was written."
+
+umount /system 2>/dev/null; umount /system_root 2>/dev/null; umount /vendor 2>/dev/null
+
+ui_print "1/2 Writing boot..."
+unzip -p "$ZIP" boot.img | dd of=$BOOT bs=4096 2>/dev/null; sync
+[ "$(md5of $BOOT $BOOT_SIZE)" = "$BOOT_MD5" ] || abort "boot partition md5 mismatch - do NOT reboot, flash the ZIP again"
+ui_print "    boot OK"
+
+ui_print "2/2 Writing system (${{SYS_MIB}} MiB, a few minutes)..."
+unzip -p "$ZIP" system.img.gz | gunzip -c | dd of=$SYS bs=4194304 2>/dev/null; sync
+ui_print "    verifying md5..."
+[ "$(md5of $SYS $SYS_SIZE)" = "$SYS_MD5" ] || abort "system partition md5 mismatch - do NOT reboot, flash the ZIP again"
+ui_print "    system OK"
+
+rm -rf $TMP
+ui_print " "
+ui_print "Done!"
+ui_print "First install: Wipe -> Format Data (yes) is required."
+ui_print "First boot takes 3-5 minutes."
+exit 0
+"""
+    ub_path = os.path.join(zip_stage, "META-INF/com/google/android/update-binary")
+    with open(ub_path, "w") as f:
+        f.write(update_binary)
+    os.chmod(ub_path, 0o755)
+
+    print(f"\n=== Step 7: Creating {FINAL_ZIP} ===", flush=True)
+    if os.path.exists(FINAL_ZIP):
+        os.remove(FINAL_ZIP)
+    # Use -0 (store) since system.img.gz is already gzip-compressed (fast & TWRP-friendly)
+    subprocess.run(["zip", "-0", "-r", FINAL_ZIP, "."], cwd=zip_stage, check=True)
+    print(f"SUCCESS! Created {FINAL_ZIP} ({os.path.getsize(FINAL_ZIP) / (1024*1024):.1f} MiB)", flush=True)
+
+
+if __name__ == "__main__":
+    boot = patch_boot_img()
+    sys_img = build_system_img()
+    package_zip(boot, sys_img)

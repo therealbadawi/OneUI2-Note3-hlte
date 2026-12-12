@@ -1,0 +1,32 @@
+# Native Galaxy Note 3 (hlte) time persistence via /vendor/bin/hlte_timekeep
+# Integrates with Qualcomm /vendor/bin/time_daemon (libtime_genoff.so) + RTC offset backup
+
+service hlte_timekeep_restore /vendor/bin/hlte_timekeep restore
+    user root
+    group root system
+    seclabel u:r:su:s0
+    oneshot
+    disabled
+
+service hlte_timekeep_save /vendor/bin/hlte_timekeep save
+    user root
+    group root system
+    seclabel u:r:su:s0
+    oneshot
+    disabled
+
+service s5port_timekeep /vendor/bin/hlte_timekeep daemon
+    user root
+    group root system
+    seclabel u:r:su:s0
+    disabled
+
+on post-fs-data
+    mkdir /data/vendor/time 0770 system system
+    start hlte_timekeep_restore
+
+on property:sys.boot_completed=1
+    start s5port_timekeep
+
+on property:sys.shutdown.requested=*
+    start hlte_timekeep_save

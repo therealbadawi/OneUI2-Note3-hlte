@@ -1,0 +1,38 @@
+# Binary images & flashable archives
+*.img
+*.img.gz
+*.zip
+*.tar
+*.tar.md5
+*.lz4
+
+# Compiled APKs, JARs, native binaries & object files
+*.apk
+*.apk.idsig
+*.jar
+*.dex
+*.odex
+*.vdex
+*.art
+*.so
+*.o
+hlte_keylight
+hlte_timekeep
+
+# Private signing keys & certificates (NEVER commit)
+*.pem
+*.pk8
+*.jks
+*.keystore
+*.p12
+
+# Build staging & caches
+out/
+stage_*/
+zip_stage/
+__pycache__/
+*.pyc
+_debugfs.cmd
+*.orig.*
+*.patched.*
+.DS_Store
