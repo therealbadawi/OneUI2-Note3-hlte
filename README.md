@@ -4,6 +4,7 @@
 ![One UI](https://img.shields.io/badge/One%20UI-2.0-1428A0?logo=samsung&logoColor=white)
 ![Device](https://img.shields.io/badge/Device-Galaxy%20Note%203%20(hlte)-blue)
 ![Status](https://img.shields.io/badge/Release-Stable%201.1-brightgreen)
+[![XDA Thread](https://img.shields.io/badge/XDA-Forum%20Thread-F59714?logo=xdadevelopers&logoColor=white)](https://xdaforums.com/t/rom-10-one-ui-2-0-hlte-sm-n9005-one-ui-2-0-stable-1-1-for-samsung-galaxy-note-3-lte.4812634/)
 
 A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Samsung Galaxy Note 3 LTE (`SM-N9005` / `hlte`, MSM8974)**, combining the 32-bit Galaxy J4 (`SM-J400F` `J400FXXU9CVF1`) One UI 2.0 base with LineageOS 17.1 `hlte` kernel/vendor and custom native Note 3 HALs, daemons, and stock-integrated Settings extensions.
 
@@ -12,11 +13,13 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 
 ---
 
-## Download
+## Download & Discussion
 
 | Release | File | Size | Download |
 |---|---|---|---|
 | **Stable 1.1** | `OneUI2-Note3-hlte-Stable-1.1.zip` | ~1.15 GB | [GitHub Releases](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/download/v1.1/OneUI2-Note3-hlte-Stable-1.1.zip) · [Google Drive](https://drive.google.com/file/d/1dCHALWtfyV1Yh0n7L05B-vhbwkOufou3/view?usp=drivesdk) |
+
+- **XDA Forums Thread:** [One UI 2.0 Stable 1.1 for Samsung Galaxy Note 3 LTE (`hlte` / `SM-N9005`)](https://xdaforums.com/t/rom-10-one-ui-2-0-hlte-sm-n9005-one-ui-2-0-stable-1-1-for-samsung-galaxy-note-3-lte.4812634/)
 
 **Checksums (`OneUI2-Note3-hlte-Stable-1.1.zip`):**
 - **MD5:** `bb0a219ec84ddd5d7e8c7b87dae41789`
