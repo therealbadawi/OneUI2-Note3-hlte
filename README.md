@@ -8,6 +8,9 @@
 
 A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Samsung Galaxy Note 3 LTE (`SM-N9005` / `hlte`, MSM8974)**, combining the 32-bit Galaxy J4 (`SM-J400F` `J400FXXU9CVF1`) One UI 2.0 base with LineageOS 17.1 `hlte` kernel/vendor and custom native Note 3 HALs, daemons, and stock-integrated Settings extensions.
 
+> [!CAUTION]
+> **Before flashing:** your device must be on the **Nordic (`NEE`) Modem (`CP` `N9005XXUGPQB1`) and Bootloader (`BL` `N9005XXSGBQD1`)** — download links: [**CP**](https://t.me/c/1222358827/34674) · [**BL**](https://t.me/c/1222358827/34675). See [Prerequisites](#️-prerequisites--nordic-nee-modem-cp--bootloader-bl-required).
+
 > [!NOTE]
 > This ROM port — including its custom native C HALs/daemons, bytecode patches, build tooling, and the stock-styled **Buttons** Settings panel — was developed with **AI** (directed and tested on real Galaxy Note 3 hardware with the community).
 
@@ -55,32 +58,41 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 
 ---
 
-## Prerequisites (Bootloader / Modem / CSC)
+## ⚠️ Prerequisites — Nordic (`NEE`) Modem (CP) & Bootloader (BL) REQUIRED
 
-> [!WARNING]
-> **Required Firmware Base:** Your `SM-N9005` (`hlte`) **must** be on the latest official Samsung Android 5.0 Lollipop **Bootloader (`BL`)**, **Modem/Baseband (`CP`)**, and **CSC** before flashing — outdated or mismatched `BL`/`CP`/`CSC` can cause **missing IMEI / No SIM** or **Wi-Fi finding 0 networks**.
->
-> - **Tested & Recommended Firmware:** Nordic Countries (`NEE`) — **`N9005XXSGBQD1`** (BL) / **`N9005XXUGPQB1`** (CP / Baseband) — Android 5.0 Lollipop Full Files
-> - **Download (SamFw):** [SM-N9005 Nordic (`NEE`) Stock Firmware (`N9005XXSGBQD1` / `N9005XXUGPQB1`)](https://samfw.com/firmware/SM-N9005/NEE)
-> - If you hit IMEI, SIM, or Wi-Fi scanning issues, flash the `BL` and `CP` (or full `BL` + `AP` + `CP` + `CSC` stock firmware once before installing TWRP) via **Odin**, then flash TWRP and this ROM.
+> [!CAUTION]
+> **Your `SM-N9005` (`hlte`) MUST be running the Nordic (`NEE`) Bootloader (`BL`) and Modem (`CP`) before you flash this ROM.**
+> Other/older/mismatched `BL` / `CP` / `CSC` versions can cause **missing IMEI / No SIM** and **Wi-Fi finding 0 networks**. This was confirmed by testers (e.g. IMEI fixed after switching to the Nordic modem).
+
+| Component | Version | Download |
+|---|---|---|
+| **Nordic Modem (`CP`)** | `N9005XXUGPQB1` | [**Download CP (Telegram)**](https://t.me/c/1222358827/34674) |
+| **Nordic Bootloader (`BL`)** | `N9005XXSGBQD1` | [**Download BL (Telegram)**](https://t.me/c/1222358827/34675) |
+
+- **Alternative (full Nordic `NEE` Lollipop firmware):** [SamFw — SM-N9005 `NEE`](https://samfw.com/firmware/SM-N9005/NEE)
+- **How to flash (Odin, PC):** Boot to **Download Mode** → in **Odin** load the `CP` file in the **CP** slot and the `BL` file in the **BL** slot → **Start** → boot back to TWRP and flash this ROM.
+- You can verify your current versions in **Settings → About phone → Software information → Baseband version** (should show `N9005XXUGPQB1`).
 
 ---
 
 ## Installation (TWRP)
 
 > [!IMPORTANT]
-> Make a full TWRP backup of your current ROM and EFS before flashing. This ROM is built for **`SM-N9005` (`hlte`)** with a >= 2.3 GiB `/system` partition (image size is `2163 MiB`).
+> 1. **Install the Nordic `CP` + `BL` first** (see [Prerequisites](#️-prerequisites--nordic-nee-modem-cp--bootloader-bl-required) above).
+> 2. Make a full TWRP backup of your current ROM and EFS before flashing. This ROM is built for **`SM-N9005` (`hlte`)** with a >= 2.3 GiB `/system` partition (image size is `2163 MiB`).
 
 ### Clean Flash (Recommended from another ROM)
-1. Boot into **TWRP Recovery**.
-2. Go to **Wipe → Advanced Wipe** and wipe: `Dalvik / ART Cache`, `Cache`, `System`, and `Data`.
-3. Flash `OneUI2-Note3-hlte-Stable-1.2.zip`.
-4. Reboot to System (first boot takes ~3–5 minutes).
+1. Flash the **Nordic `CP` + `BL`** with Odin (see Prerequisites).
+2. Boot into **TWRP Recovery**.
+3. Go to **Wipe → Advanced Wipe** and wipe: `Dalvik / ART Cache`, `Cache`, `System`, and `Data`.
+4. Flash `OneUI2-Note3-hlte-Stable-1.2.zip`.
+5. Reboot to System (first boot takes ~3–5 minutes).
 
 ### Dirty Flash (Upgrading from Stable 1.0 / 1.1 / Beta 8)
-1. Boot into **TWRP Recovery**.
-2. Flash `OneUI2-Note3-hlte-Stable-1.2.zip`.
-3. Wipe `Dalvik / ART Cache` and `Cache`, then reboot.
+1. Make sure you are already on the **Nordic `CP` + `BL`**.
+2. Boot into **TWRP Recovery**.
+3. Flash `OneUI2-Note3-hlte-Stable-1.2.zip`.
+4. Wipe `Dalvik / ART Cache` and `Cache`, then reboot.
 
 ---
 
