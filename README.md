@@ -20,26 +20,33 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 
 | Release | File | Size | Download |
 |---|---|---|---|
-| **Stable 1.2** *(Latest)* | `OneUI2-Note3-hlte-Stable-1.2.zip` | ~1.16 GB | [GitHub Releases](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/download/v1.2/OneUI2-Note3-hlte-Stable-1.2.zip) |
+| **Stable 1.2** *(Full ROM)* | `OneUI2-Note3-hlte-Stable-1.2.zip` | 1.16 GB | [Release v1.2](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/v1.2) *(MEGA link pending)* |
+| **Stable 1.2** *(Cumulative Hotfix)* | `OneUI2-Note3-hlte-Stable-1.2-Cumulative-Hotfix.zip` | 45.6 MB | [Release v1.2](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/v1.2) *(Upgrades 1.0 / 1.1 → 1.2)* |
 
 - **XDA Forums Thread:** [One UI 2.0 for Samsung Galaxy Note 3 LTE (`hlte` / `SM-N9005`)](https://xdaforums.com/t/rom-10-one-ui-2-0-hlte-sm-n9005-one-ui-2-0-stable-1-1-for-samsung-galaxy-note-3-lte.4812634/)
 
-**Checksums (`OneUI2-Note3-hlte-Stable-1.2.zip`):**
-- **MD5:** `fb02d264703a7554ca48949a25c762ea`
-- **SHA-256:** `df200e5356b2a459bffa4afd2c59a2f3920fdeb5bc1b363761bd70e6f0582c65`
+**Checksums:**
+- **Full ROM (`OneUI2-Note3-hlte-Stable-1.2.zip`, `1164.78 MiB`):**
+  - **MD5:** `bf43020753133b22560f4ddea187fae7`
+  - **SHA-256:** `c1953d004e8168ba34ae180f916ae4bfdf178913407cc0c5bce9c615c2722e79`
+- **Cumulative Hotfix (`OneUI2-Note3-hlte-Stable-1.2-Cumulative-Hotfix.zip`, `45.57 MiB` — upgrades Stable 1.0 / 1.1 → 1.2):**
+  - **MD5:** `932528b20503f112b90701a49d99a679`
+  - **SHA-256:** `63261eba6ee1bb6d06d69c05b54cc67a02596def73a4e1e62cd87253d31772d8`
 
 ---
 
 ## Highlights & Features
 
-- **Core Hardware & Connectivity**
+- **Core Hardware, Security & Connectivity**
   - Calls, SMS, 4G LTE mobile data, IMEI, Bluetooth, GPS, and sensors working out of the box
+  - **Lockscreen PIN / Pattern / Password** working cleanly across reboots via pure software Keymaster 3.0 (`security_level=SOFTWARE`, legacy `keystore.msm8974.so` Keymaster 0.3 removed)
   - Wi-Fi stays connected with screen off, real hardware Wi-Fi MAC address in **About phone → Status**, faster Wi-Fi/Bluetooth toggle response, and default `GB` (channels 1–13 & 5 GHz) regulatory domain when no SIM card is inserted
   - Persistent date & time across reboots via native Qualcomm `hlte_timekeep` (`libtime_genoff.so` + RTC offset backup)
   - Dialer secret codes (`*#06#`, `*#0*#`, `*#1234#`, `*#0011#`, `*#0228#`, `*#232338#`, `*#232339#`) working out of the box
-- **Camera (13MP Sony IMX135) & Flashlight**
+- **Camera (13MP Sony IMX135), Photo Editor & Flashlight**
   - Full 13MP photo & video capture, working tap-to-focus, smooth zoom, exposure compensation, clean video audio, fixed live **Effects / Filters** previews on Adreno 330, and fixed **"Server error"** crash when switching to front camera after using color effects/filters (`libseccameracore.so`)
-  - Quick Settings **Flashlight brightness slider (Levels 1–5)** working natively on Note 3's MAX77803 hardware torch (`libcameraservice.so` → `/sys/class/leds/torch-sec1/brightness`)
+  - **Gallery Photo Editor (`PhotoEditor_Q2_Lite`)** working without crashes — patched all 58 ARMv8-only instructions in `libsecimaging.camera.samsung.so` (`ldab`, `vsel*`, `vmaxnm`, `vcvta`/`vcvtp`/`vcvtm`, `vrinta`) to pure ARMv7-A VFPv4
+  - Quick Settings **Flashlight brightness slider (Levels 1–5) & clean turn-off** working natively on Note 3's MAX77803 hardware torch (`libcameraservice.so` → `/sys/class/leds/torch-sec1/brightness`)
 - **S Pen & Note 3 Hardware**
   - S Pen hover pointer cursor (`USP Level 30`), capacitive Recents & Back key taps with S Pen, and capacitive key backlight response on S Pen taps
   - Physical **RGB Notification & Charging LED** fixed end-to-end via custom Note 3 PM8941 QPNP HAL (`hlte_lights.c`), `Note3LedOverlay`, and `services.jar` Notification LED patch (auto-dimming blue / custom RGB blink for all default & high-priority apps, clean turn-off on wake/dismiss)
@@ -50,11 +57,11 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
     - Capacitive backlight master switch, timeout (`1.5s`, `3s`, `6s`, `10s`, or `Don't turn off` while screen is on), illuminate only when buttons are pressed, and S Pen tap backlight toggle
     - Quick launch Camera (`Off`, `Double press · Home button`, `Double press · Power button`)
     - Answer call with Home button, End call with Power button, Prevent ringing (`Power + Vol Up`), and Touch interactions vibration
-- **Device Care, Battery Usage & Polish**
+- **Device Care, Battery Usage, Thermals & Polish**
   - Full **Device Care → Battery usage** working with real **Screen on time**, hourly & 7-day graphs, per-app battery drain stats, and **Sleeping apps (MARs)** via a custom Power-only Snapdragon-safe `SamsungDeviceHealthManagerService` (`SDHMS`) + untouched stock `SmartManager_v5` (zero Exynos thermal/DVFS throttling, zero SSRM warnings)
   - **Dual Messenger** restored and unlocked for **all user-installed apps**
-  - Stock Samsung Photo Editor working; unsupported fingerprint setup options cleanly removed
-  - Safe debloat, 1 GB ZRAM swap, and balanced MSM8974 interactive governor & I/O tuning
+  - Unsupported fingerprint setup options cleanly removed
+  - Safe debloat, 1 GB ZRAM swap, cooler MSM8974 interactive governor & touch-boost tuning (`hispeed_freq 1.19 GHz`, `input_boost_ms 40`), and 3s thermal breather in first-boot AOT optimization (`s5port_dexopt.sh`)
 
 ---
 
@@ -88,10 +95,10 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 4. Flash `OneUI2-Note3-hlte-Stable-1.2.zip`.
 5. Reboot to System (first boot takes ~3–5 minutes).
 
-### Dirty Flash (Upgrading from Stable 1.0 / 1.1 / Beta 8)
+### Dirty Flash / Upgrade (from Stable 1.0 / 1.1 / Beta 8)
 1. Make sure you are already on the **Nordic `CP` + `BL`**.
 2. Boot into **TWRP Recovery**.
-3. Flash `OneUI2-Note3-hlte-Stable-1.2.zip`.
+3. Flash `OneUI2-Note3-hlte-Stable-1.2.zip` *(or, if you are already on Stable 1.0 / 1.1, you can flash the 45.6 MB `OneUI2-Note3-hlte-Stable-1.2-Cumulative-Hotfix.zip` directly)*.
 4. Wipe `Dalvik / ART Cache` and `Cache`, then reboot.
 
 ---

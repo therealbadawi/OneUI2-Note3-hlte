@@ -459,7 +459,10 @@ def build_system_img():
 
     existing_in_hlte = set()
     for rel, typ, perm, uid, gid, target in hlte_vendor_items:
-        if rel.startswith("overlay/"):
+        # Skip LineageOS vendor overlays and legacy Keymaster 0.3 HAL (keystore.msm8974.so forces
+        # security_level=TRUSTED_ENVIRONMENT and breaks Lockscreen PIN/Password SyntheticPassword auth;
+        # removing it matches S5 so android.hardware.keymaster@3.0-impl.so uses pure software Keymaster 3.0).
+        if rel.startswith("overlay/") or rel == "lib/hw/keystore.msm8974.so":
             continue
         existing_in_hlte.add(rel)
         dst_path = f"/system/vendor/{rel}"
@@ -596,11 +599,13 @@ def build_system_img():
             "    write /sys/class/sec/led/led_pattern 0\n"
             "\n"
             "on property:sys.boot_completed=1\n"
-            "    # Interactive CPU governor: smooth One UI animations while still idling down to 300 MHz\n"
-            "    write /sys/devices/system/cpu/cpufreq/interactive/go_hispeed_load 85\n"
-            "    write /sys/devices/system/cpu/cpufreq/interactive/hispeed_freq 1497600\n"
-            "    write /sys/devices/system/cpu/cpufreq/interactive/min_sample_time 50000\n"
-            "    write /sys/module/cpu_boost/parameters/input_boost_ms 120\n"
+            "    # Interactive CPU governor: cooler thermal profile while staying responsive & idling at 300 MHz\n"
+            "    write /sys/devices/system/cpu/cpufreq/interactive/go_hispeed_load 90\n"
+            "    write /sys/devices/system/cpu/cpufreq/interactive/hispeed_freq 1190400\n"
+            "    write /sys/devices/system/cpu/cpufreq/interactive/above_hispeed_delay \"20000 1400000:40000 1700000:20000\"\n"
+            "    write /sys/devices/system/cpu/cpufreq/interactive/min_sample_time 40000\n"
+            "    write /sys/devices/system/cpu/cpufreq/interactive/timer_rate 30000\n"
+            "    write /sys/module/cpu_boost/parameters/input_boost_ms 40\n"
             "\n"
             "    # VM & 1 GB ZRAM tuning (optimal for 3 GB RAM + ZRAM)\n"
             "    write /proc/sys/vm/swappiness 100\n"
@@ -624,6 +629,24 @@ def build_system_img():
         "sif /system/etc/init/hlte-tweaks.rc mode 0100644",
         "sif /system/etc/init/hlte-tweaks.rc uid 0",
         "sif /system/etc/init/hlte-tweaks.rc gid 0",
+    ])
+
+    # Add a 3-second thermal breather between packages in s5port_dexopt.sh so first-boot AOT compilation runs cooler
+    dexopt_sh_local = os.path.join(WORK, "s5port_dexopt.sh")
+    dexopt_txt = subprocess.run(["debugfs", "-R", "cat /system/bin/s5port_dexopt.sh", S5_IMG], stdout=subprocess.PIPE, text=True, check=True).stdout
+    if "sleep 3" not in dexopt_txt:
+        dexopt_txt = dexopt_txt.replace(
+            '  echo "$(date +%T) $p: $(cmd package compile -m speed $p 2>&1 | tail -1)" >> $L\n',
+            '  echo "$(date +%T) $p: $(cmd package compile -m speed $p 2>&1 | tail -1)" >> $L\n  sleep 3\n',
+        )
+    with open(dexopt_sh_local, "w", encoding="utf-8", newline="\n") as f:
+        f.write(dexopt_txt)
+    add_cmds.extend([
+        "rm /system/bin/s5port_dexopt.sh",
+        f"write {dexopt_sh_local} /system/bin/s5port_dexopt.sh",
+        "sif /system/bin/s5port_dexopt.sh mode 0100755",
+        "sif /system/bin/s5port_dexopt.sh uid 0",
+        "sif /system/bin/s5port_dexopt.sh gid 2000",
     ])
 
     # Add 1 GB ZRAM swap to /system/vendor/etc/fstab.qcom (matches S5 Stable 1.0)
@@ -1204,30 +1227,38 @@ def build_system_img():
     ])
     print("Patched libseccameracore.so (ShotSingle::startPreview orphaned controlMsgThread crash fix)", flush=True)
 
-    # Fix Quick Settings Flashlight brightness levels (Levels 1..5) in /system/lib/libcameraservice.so:
+    # Fix Quick Settings Flashlight brightness levels (Levels 1..5) AND clean turn-off in /system/lib/libcameraservice.so:
     # Because hlte uses legacy HAL1 camera wrapper, CameraHardwareInterfaceFlashControl::setTorchMode(id, en, strength)
-    # @ 0x97a90 ignores strength and delegates to 2-arg setTorchMode(). Branch 0x97a90 -> 0x104d50 (zero cave inside
-    # PT_LOAD[2] RX page, extending p_filesz/p_memsz 0x83d50 -> 0x83e50) to a 191-byte PIC Thumb-2 hook that:
+    # @ 0x97a90 ignores strength and delegates to 2-arg setTorchMode(). Branch 0x97a90 -> 0x104d50 and redirect the 2-arg
+    # turn-off call at 0x97904 (blx disconnectCameraDevice@plt) -> bl 0x104d96 inside the zero cave (PT_LOAD[2] RX page
+    # extended 0x83d50 -> 0x83f00) to a 264-byte PIC Thumb-2 hook that:
     #   1. Calls vtable[3] setTorchMode(id, en) when turning off or when mTorchEnabled (self+0x2c) == 0.
     #   2. When enabled && rc == 0, maps strength 1..5 -> MAX77803 hardware levels {1, 3, 6, 10, 15} (max_brightness=15)
     #      and writes directly to /sys/class/leds/torch-sec1/brightness via openat(322)/write(4)/close(6).
+    #   3. When turning off (via EITHER 2-arg setTorchMode(id, false) @ 0x97904 or 3-arg setTorchMode(id, false, 0)),
+    #      writes "0\n" to /sys/class/leds/torch-sec1/brightness before & after disconnectCameraDevice() so MAX77803 turns off cleanly.
     camserv_orig = os.path.join(WORK, "libcameraservice.orig.so")
     camserv_patched = os.path.join(WORK, "libcameraservice.patched.so")
     subprocess.run(["debugfs", "-R", f"dump /system/lib/libcameraservice.so {camserv_orig}", S5_IMG], check=True)
     with open(camserv_orig, "rb") as f:
         cs_bytes = bytearray(f.read())
+    assert bytes(cs_bytes[0x97904:0x97908]) == bytes.fromhex("69f094e8"), (
+        f"libcameraservice.so setTorchMode(2-arg off) mismatch: {cs_bytes[0x97904:0x97908].hex()}"
+    )
     assert bytes(cs_bytes[0x97a90:0x97a94]) == bytes.fromhex("70b584b0"), (
         f"libcameraservice.so setTorchMode(3-arg) mismatch: {cs_bytes[0x97a90:0x97a94].hex()}"
     )
     torch_hook_blob = bytes.fromhex(
-        "70b5164690f82c201d4616b10ab1002404e00268d368324698470446002e27d034bb14490126"
-        "6ff0630001227944002380b440f2421700df80bc002818d403460d480e49012dc8bf2e46052e"
-        "a8bf05267944013e78448a5d00eb8601184680b4042700df80bc184680b4062700df80bc2046"
-        "70bd690000002800000040000000310a0000330a0000360a000031300a0031350a0002020203"
-        "032f7379732f636c6173732f6c6564732f746f7263682d736563312f6272696768746e65737300"
+        "f0b503af4df804bd164690f82c201c4646b13ab1012cd8bf01240025052ca8bf052409e00268d368"
+        "32469847054616b1002defd003e00024204600f013f828465df804bbf0bdd0b502af0446002000f0"
+        "09f82046fbf744ee0020bde8d04000f001b8d4d4144984466ff0630001227944002380b440f24217"
+        "00df80bc002819d4d0b502af0d4c03460d492ceaec7005287c447944a8bf05200a5c04eb80011846"
+        "80b4042700df80bc184680b4062700df80bcd0bd704700bf52000000560000006c0000002f737973"
+        "2f636c6173732f6c6564732f746f7263682d736563312f6272696768746e65737300300a0000310a"
+        "0000330a0000360a000031300a0031350a00020202020303"
     )
     assert all(b == 0 for b in cs_bytes[0x104d50:0x104d50 + len(torch_hook_blob)]), "libcameraservice.so cave not zero!"
-    # Extend PT_LOAD[2] (R E @ 0x81000) filesz/memsz 0x83d50 -> 0x83e50 so 0x104d50..0x104e4f is mapped RX
+    # Extend PT_LOAD[2] (R E @ 0x81000) filesz/memsz 0x83d50 -> 0x83f00 so 0x104d50..0x104eff is mapped RX
     e_phoff = struct.unpack_from("<I", cs_bytes, 28)[0]
     e_phentsize, e_phnum = struct.unpack_from("<HH", cs_bytes, 42)
     ph_patched = False
@@ -1236,11 +1267,13 @@ def build_system_img():
         p_type, p_off, _va, _pa, p_fsz, p_msz, _flg, _aln = struct.unpack_from("<IIIIIIII", cs_bytes, po)
         if p_type == 1 and p_off == 0x81000:
             assert p_fsz == 0x83d50 and p_msz == 0x83d50, f"Unexpected PT_LOAD[2] size: 0x{p_fsz:x}"
-            struct.pack_into("<II", cs_bytes, po + 16, 0x83e50, 0x83e50)
+            struct.pack_into("<II", cs_bytes, po + 16, 0x83f00, 0x83f00)
             ph_patched = True
             break
     assert ph_patched, "Failed to find PT_LOAD[2] @ 0x81000 in libcameraservice.so"
-    # Thumb-2 `b.w 0x104d50` from 0x97a90 (imm = +0x6d2bc)
+    # Thumb-2 `bl 0x104d96` from 0x97904 (2-arg turn-off -> hook_disconnect_torch_off)
+    cs_bytes[0x97904:0x97908] = bytes.fromhex("6df047fa")
+    # Thumb-2 `b.w 0x104d50` from 0x97a90 (3-arg setTorchMode -> hook_setTorchMode3)
     cs_bytes[0x97a90:0x97a94] = bytes.fromhex("6df05eb9")
     cs_bytes[0x104d50:0x104d50 + len(torch_hook_blob)] = torch_hook_blob
     with open(camserv_patched, "wb") as f:
@@ -1252,7 +1285,25 @@ def build_system_img():
         "sif /system/lib/libcameraservice.so uid 0",
         "sif /system/lib/libcameraservice.so gid 0",
     ])
-    print("Patched libcameraservice.so (Quick Settings Flashlight brightness levels 1..5 -> MAX77803 torch-sec1)", flush=True)
+    print("Patched libcameraservice.so (Quick Settings Flashlight levels 1..5 + clean turn-off -> MAX77803 torch-sec1)", flush=True)
+
+    # Fix Gallery Photo Editor SIGILL crash on ARMv7-A Snapdragon 800:
+    # J4's 32-bit /system/lib/libsecimaging.camera.samsung.so contained 58 ARMv8-only instructions
+    # (5x ldab, 36x vsel*, 9x vcvta, 3x vrinta, 2x vmaxnm, 2x vcvtp, 1x vcvtm). Install our verified
+    # pure ARMv7-A VFPv4 patched build (14 in-place + 44 b.w stubs in PT_LOAD[2] cave 0x36560..0x36fff).
+    secimg_armv7 = os.path.join(WORK, "libsecimaging.camera.samsung.armv7.so")
+    assert os.path.exists(secimg_armv7), f"Missing ARMv7-patched {secimg_armv7}"
+    assert hashlib.md5(open(secimg_armv7, "rb").read()).hexdigest() == "5b9735b5e9a32b97e096d1ad1fc746b5", (
+        "libsecimaging.camera.samsung.armv7.so MD5 mismatch!"
+    )
+    add_cmds.extend([
+        "rm /system/lib/libsecimaging.camera.samsung.so",
+        f"write {secimg_armv7} /system/lib/libsecimaging.camera.samsung.so",
+        "sif /system/lib/libsecimaging.camera.samsung.so mode 0100644",
+        "sif /system/lib/libsecimaging.camera.samsung.so uid 0",
+        "sif /system/lib/libsecimaging.camera.samsung.so gid 0",
+    ])
+    print("Applied ARMv7-patched libsecimaging.camera.samsung.so (Photo Editor SIGILL fix)", flush=True)
 
     # Restore Dual Messenger (DAAgent.apk from stock J4) + unlock ALL user-installed apps:
     # 1. Patch com.samsung.bbccommon.jar PmWrapper.getPossibleDualAppPackages to return all enabled
