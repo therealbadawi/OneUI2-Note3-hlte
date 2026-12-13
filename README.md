@@ -16,7 +16,7 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 
 | Release | File | Size | Download |
 |---|---|---|---|
-| **Stable 1.1** | `OneUI2-Note3-hlte-Stable-1.1.zip` | ~1.15 GB | *Upload in progress* |
+| **Stable 1.1** | `OneUI2-Note3-hlte-Stable-1.1.zip` | ~1.15 GB | [GitHub Releases](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/download/v1.1/OneUI2-Note3-hlte-Stable-1.1.zip) · [Google Drive](https://drive.google.com/file/d/1dCHALWtfyV1Yh0n7L05B-vhbwkOufou3/view?usp=drivesdk) |
 
 **Checksums (`OneUI2-Note3-hlte-Stable-1.1.zip`):**
 - **MD5:** `bb0a219ec84ddd5d7e8c7b87dae41789`
