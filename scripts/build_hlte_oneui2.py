@@ -62,7 +62,6 @@ DEBLOAT_PATHS = [
     "/system/app/SecurityLogAgent",
     "/system/app/AllshareMediaShare",
     "/system/app/AllshareFileShare",
-    "/system/app/FactoryCameraFB",
     "/system/app/AutomationTest_FB",
     "/system/app/WlanTest",
     "/system/app/SilentLog",
@@ -73,7 +72,6 @@ DEBLOAT_PATHS = [
     "/system/app/UniversalMDMClient",
     "/system/app/BBCAgent",
     "/system/app/BCService",
-    "/system/app/DRParser",
     "/system/app/DsmsAPK",
     "/system/app/EdmSimPinService",
     "/system/app/EmergencyLauncher",
@@ -94,7 +92,7 @@ DEBLOAT_PATHS = [
     "/system/app/Weather_SEP11.0",
     "/system/app/SamsungCalendar",
     "/system/app/sveservice",
-    # /system/priv-app bloat (Knox, stubs, diagnostics, unused services; Setup Wizard helpers kept)
+    # /system/priv-app bloat (Knox, stubs, diagnostics, unused services; Setup Wizard & secret-code handlers kept)
     "/system/priv-app/KnoxCore",
     "/system/priv-app/KnoxGuard",
     "/system/priv-app/KnoxKeyChain",
@@ -124,10 +122,6 @@ DEBLOAT_PATHS = [
     "/system/priv-app/LogWriter",
     "/system/priv-app/PhoneErrService",
     "/system/priv-app/SmartEpdgTestApp",
-    "/system/priv-app/HwModuleTest",
-    "/system/priv-app/DeviceKeystring",
-    "/system/priv-app/serviceModeApp_FB",
-    "/system/priv-app/ModemServiceMode",
     "/system/priv-app/IpsGeofence",
     "/system/priv-app/MediaLearningPlatform",
 ]
@@ -546,6 +540,7 @@ def build_system_img():
         "ro.config.dha_empty_max=36\n",
         "ro.sys.fw.bg_apps_limit=32\n",
         "persist.timed.enable=true\n",
+        "ro.csc.countryiso_code=GB\n",
     ]
     existing_text = "".join(new_lines)
     for p in opt_props:
@@ -1211,6 +1206,56 @@ def build_system_img():
         "sif /system/lib/libseccameracore.so gid 0",
     ])
     print("Patched libseccameracore.so (ShotSingle::startPreview orphaned controlMsgThread crash fix)", flush=True)
+
+    # Fix Quick Settings Flashlight brightness levels (Levels 1..5) in /system/lib/libcameraservice.so:
+    # Because hlte uses legacy HAL1 camera wrapper, CameraHardwareInterfaceFlashControl::setTorchMode(id, en, strength)
+    # @ 0x97a90 ignores strength and delegates to 2-arg setTorchMode(). Branch 0x97a90 -> 0x104d50 (zero cave inside
+    # PT_LOAD[2] RX page, extending p_filesz/p_memsz 0x83d50 -> 0x83e50) to a 191-byte PIC Thumb-2 hook that:
+    #   1. Calls vtable[3] setTorchMode(id, en) when turning off or when mTorchEnabled (self+0x2c) == 0.
+    #   2. When enabled && rc == 0, maps strength 1..5 -> MAX77803 hardware levels {1, 3, 6, 10, 15} (max_brightness=15)
+    #      and writes directly to /sys/class/leds/torch-sec1/brightness via openat(322)/write(4)/close(6).
+    camserv_orig = os.path.join(WORK, "libcameraservice.orig.so")
+    camserv_patched = os.path.join(WORK, "libcameraservice.patched.so")
+    subprocess.run(["debugfs", "-R", f"dump /system/lib/libcameraservice.so {camserv_orig}", S5_IMG], check=True)
+    with open(camserv_orig, "rb") as f:
+        cs_bytes = bytearray(f.read())
+    assert bytes(cs_bytes[0x97a90:0x97a94]) == bytes.fromhex("70b584b0"), (
+        f"libcameraservice.so setTorchMode(3-arg) mismatch: {cs_bytes[0x97a90:0x97a94].hex()}"
+    )
+    torch_hook_blob = bytes.fromhex(
+        "70b5164690f82c201d4616b10ab1002404e00268d368324698470446002e27d034bb14490126"
+        "6ff0630001227944002380b440f2421700df80bc002818d403460d480e49012dc8bf2e46052e"
+        "a8bf05267944013e78448a5d00eb8601184680b4042700df80bc184680b4062700df80bc2046"
+        "70bd690000002800000040000000310a0000330a0000360a000031300a0031350a0002020203"
+        "032f7379732f636c6173732f6c6564732f746f7263682d736563312f6272696768746e65737300"
+    )
+    assert all(b == 0 for b in cs_bytes[0x104d50:0x104d50 + len(torch_hook_blob)]), "libcameraservice.so cave not zero!"
+    # Extend PT_LOAD[2] (R E @ 0x81000) filesz/memsz 0x83d50 -> 0x83e50 so 0x104d50..0x104e4f is mapped RX
+    e_phoff = struct.unpack_from("<I", cs_bytes, 28)[0]
+    e_phentsize, e_phnum = struct.unpack_from("<HH", cs_bytes, 42)
+    ph_patched = False
+    for pi in range(e_phnum):
+        po = e_phoff + pi * e_phentsize
+        p_type, p_off, _va, _pa, p_fsz, p_msz, _flg, _aln = struct.unpack_from("<IIIIIIII", cs_bytes, po)
+        if p_type == 1 and p_off == 0x81000:
+            assert p_fsz == 0x83d50 and p_msz == 0x83d50, f"Unexpected PT_LOAD[2] size: 0x{p_fsz:x}"
+            struct.pack_into("<II", cs_bytes, po + 16, 0x83e50, 0x83e50)
+            ph_patched = True
+            break
+    assert ph_patched, "Failed to find PT_LOAD[2] @ 0x81000 in libcameraservice.so"
+    # Thumb-2 `b.w 0x104d50` from 0x97a90 (imm = +0x6d2bc)
+    cs_bytes[0x97a90:0x97a94] = bytes.fromhex("6df05eb9")
+    cs_bytes[0x104d50:0x104d50 + len(torch_hook_blob)] = torch_hook_blob
+    with open(camserv_patched, "wb") as f:
+        f.write(cs_bytes)
+    add_cmds.extend([
+        "rm /system/lib/libcameraservice.so",
+        f"write {camserv_patched} /system/lib/libcameraservice.so",
+        "sif /system/lib/libcameraservice.so mode 0100644",
+        "sif /system/lib/libcameraservice.so uid 0",
+        "sif /system/lib/libcameraservice.so gid 0",
+    ])
+    print("Patched libcameraservice.so (Quick Settings Flashlight brightness levels 1..5 -> MAX77803 torch-sec1)", flush=True)
 
     # Restore Dual Messenger (DAAgent.apk from stock J4) + unlock ALL user-installed apps:
     # 1. Patch com.samsung.bbccommon.jar PmWrapper.getPossibleDualAppPackages to return all enabled

@@ -15,6 +15,12 @@ All notable changes for **One UI 2.0 (Android 10) for Samsung Galaxy Note 3 (`SM
 - **Default Lock Screen Wallpaper & Gallery Folder (`SystemUI.apk` + `s5port_wallpapers.sh`):**
   - Replaced the leftover Galaxy S5 geometric blue crystal default lock screen wallpapers (`keyguard_default_wallpaper*.webp` and thumbnails) inside `SystemUI.apk` with the classic stock **Galaxy Note 3 Oil Painting** wallpaper so both Lock Screen and Home Screen match stock Note 3 out of the box.
   - Renamed the preloaded Gallery wallpaper album from Polish `Tapety S5` to `Note 3 Wallpapers`.
+- **Quick Settings Flashlight Brightness Levels 1–5 (`libcameraservice.so`):**
+  - Patched `CameraHardwareInterfaceFlashControl::setTorchMode(String8, bool, int)` (`0x97a90` → PIC Thumb-2 hook at `0x104d50`) to drive Note 3's MAX77803 hardware torch current (`/sys/class/leds/torch-sec1/brightness`, `max_brightness=15`) across levels `{1, 3, 6, 10, 15}` cleanly without flicker.
+- **Dialer Secret Codes Restored (`*#06#`, `*#0*#`, `*#1234#`, `*#0011#`, `*#0228#`):**
+  - Restored Samsung's `DRParser`, `DeviceKeystring`, `HwModuleTest`, `FactoryCameraFB`, `serviceModeApp_FB`, and `ModemServiceMode` so IMEI (`*#06#`), Hardware Diagnostics (`*#0*#`), and ServiceMode codes work out of the box.
+- **Wi-Fi No-SIM Default Country Code (`build.prop`):**
+  - Added `ro.csc.countryiso_code=GB` so `WifiCountryCode` always initializes with a valid 2.4 GHz (channels 1–13) & 5 GHz regulatory domain even when no SIM card is inserted.
 
 ## Stable 1.1 (2026-12-13)
 
