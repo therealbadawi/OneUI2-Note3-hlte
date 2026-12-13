@@ -20,18 +20,13 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 
 | Release | File | Size | Download |
 |---|---|---|---|
-| **Stable 1.2** *(Full ROM)* | `OneUI2-Note3-hlte-Stable-1.2.zip` | 1.16 GB | [Release v1.2](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/v1.2) *(MEGA link pending)* |
-| **Stable 1.2** *(Cumulative Hotfix)* | `OneUI2-Note3-hlte-Stable-1.2-Cumulative-Hotfix.zip` | 45.6 MB | [Release v1.2](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/v1.2) *(Upgrades 1.0 / 1.1 → 1.2)* |
+| **Stable 1.2** *(Latest)* | `OneUI2-Note3-hlte-Stable-1.2.zip` | 1.16 GB | [Release v1.2](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/v1.2) *(MEGA link pending)* |
 
 - **XDA Forums Thread:** [One UI 2.0 for Samsung Galaxy Note 3 LTE (`hlte` / `SM-N9005`)](https://xdaforums.com/t/rom-10-one-ui-2-0-hlte-sm-n9005-one-ui-2-0-stable-1-1-for-samsung-galaxy-note-3-lte.4812634/)
 
-**Checksums:**
-- **Full ROM (`OneUI2-Note3-hlte-Stable-1.2.zip`, `1164.78 MiB`):**
-  - **MD5:** `bf43020753133b22560f4ddea187fae7`
-  - **SHA-256:** `c1953d004e8168ba34ae180f916ae4bfdf178913407cc0c5bce9c615c2722e79`
-- **Cumulative Hotfix (`OneUI2-Note3-hlte-Stable-1.2-Cumulative-Hotfix.zip`, `45.57 MiB` — upgrades Stable 1.0 / 1.1 → 1.2):**
-  - **MD5:** `932528b20503f112b90701a49d99a679`
-  - **SHA-256:** `63261eba6ee1bb6d06d69c05b54cc67a02596def73a4e1e62cd87253d31772d8`
+**Checksums (`OneUI2-Note3-hlte-Stable-1.2.zip`, `1164.78 MiB`):**
+- **MD5:** `bf43020753133b22560f4ddea187fae7`
+- **SHA-256:** `c1953d004e8168ba34ae180f916ae4bfdf178913407cc0c5bce9c615c2722e79`
 
 ---
 
@@ -95,10 +90,10 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 4. Flash `OneUI2-Note3-hlte-Stable-1.2.zip`.
 5. Reboot to System (first boot takes ~3–5 minutes).
 
-### Dirty Flash / Upgrade (from Stable 1.0 / 1.1 / Beta 8)
+### Dirty Flash (Upgrading from Stable 1.0 / 1.1 / Beta 8)
 1. Make sure you are already on the **Nordic `CP` + `BL`**.
 2. Boot into **TWRP Recovery**.
-3. Flash `OneUI2-Note3-hlte-Stable-1.2.zip` *(or, if you are already on Stable 1.0 / 1.1, you can flash the 45.6 MB `OneUI2-Note3-hlte-Stable-1.2-Cumulative-Hotfix.zip` directly)*.
+3. Flash `OneUI2-Note3-hlte-Stable-1.2.zip`.
 4. Wipe `Dalvik / ART Cache` and `Cache`, then reboot.
 
 ---
