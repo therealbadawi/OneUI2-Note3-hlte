@@ -12,13 +12,13 @@ All notable changes for **One UI 2.0 (Android 10) for Samsung Galaxy Note 3 (`SM
 - **Stuck Blue Notification LED Fix (`hlte_lights.c` / `lights.MSM8974.so`):**
   - Fixed a bug where turning off a blue notification caused Samsung `LightsService` (`mSvcLedState == 0`) to call the HAL with `flashMode = LIGHT_FLASH_NONE (0)` while retaining the stale previous `mSvcLedColor` (`0xFF0000FF`), which previously fell through to solid `led_b = 255`.
   - `apply_svc_led_locked()` now treats `LIGHT_FLASH_NONE (0)` as an unconditional LED off, and `turn_off_led_locked()` clears both `led_pattern` (`0`) and `led_blink` (`0x00000000 0 0`).
-- **Default Lock Screen Wallpaper & Gallery Folder (`SystemUI.apk` + `s5port_wallpapers.sh`):**
-  - Replaced the leftover Galaxy S5 geometric blue crystal default lock screen wallpapers (`keyguard_default_wallpaper*.webp` and thumbnails) inside `SystemUI.apk` with the classic stock **Galaxy Note 3 Oil Painting** wallpaper so both Lock Screen and Home Screen match stock Note 3 out of the box.
-  - Renamed the preloaded Gallery wallpaper album from Polish `Tapety S5` to `Note 3 Wallpapers`.
+- **Wallpaper Picker Restored + Default Lock Screen Wallpaper (`DressRoom` + `DynamicLockscreen` + `SystemUI.apk` + `wallpaper-res.apk`):**
+  - Restored Samsung's stock One UI 2.0 **Wallpapers** app (`DressRoom.apk`, `com.samsung.android.app.dressroom`) and **Wallpaper services** (`DynamicLockscreen.apk`), fixing changing wallpapers from **Settings → Wallpaper**, **Home screen → Wallpapers**, and **Gallery → Set as wallpaper**.
+  - Replaced the leftover Galaxy S5 geometric blue crystal default lock screen wallpapers (`keyguard_default_wallpaper*.webp` and thumbnails) inside `SystemUI.apk` with the classic stock **Galaxy Note 3 Oil Painting** wallpaper, 4-byte aligned `wallpaper-res.apk`, and renamed the Gallery album from Polish `Tapety S5` to `Note 3 Wallpapers`.
 - **Quick Settings Flashlight Brightness Levels 1–5 (`libcameraservice.so`):**
   - Patched `CameraHardwareInterfaceFlashControl::setTorchMode(String8, bool, int)` (`0x97a90` → PIC Thumb-2 hook at `0x104d50`) to drive Note 3's MAX77803 hardware torch current (`/sys/class/leds/torch-sec1/brightness`, `max_brightness=15`) across levels `{1, 3, 6, 10, 15}` cleanly without flicker.
-- **Dialer Secret Codes Restored (`*#06#`, `*#0*#`, `*#1234#`, `*#0011#`, `*#0228#`):**
-  - Restored Samsung's `DRParser`, `DeviceKeystring`, `HwModuleTest`, `FactoryCameraFB`, `serviceModeApp_FB`, and `ModemServiceMode` so IMEI (`*#06#`), Hardware Diagnostics (`*#0*#`), and ServiceMode codes work out of the box.
+- **Dialer Secret Codes Restored (`*#06#`, `*#0*#`, `*#1234#`, `*#0011#`, `*#0228#`, `*#232338#`, `*#232339#`):**
+  - Restored Samsung's `DRParser`, `DeviceKeystring`, `HwModuleTest`, `FactoryCameraFB`, `serviceModeApp_FB`, `ModemServiceMode`, and `WlanTest` so IMEI, Hardware Diagnostics, ServiceMode, and WLAN Test codes work out of the box.
 - **Wi-Fi No-SIM Default Country Code (`build.prop`):**
   - Added `ro.csc.countryiso_code=GB` so `WifiCountryCode` always initializes with a valid 2.4 GHz (channels 1–13) & 5 GHz regulatory domain even when no SIM card is inserted.
 

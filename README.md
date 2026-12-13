@@ -22,8 +22,8 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 - **XDA Forums Thread:** [One UI 2.0 for Samsung Galaxy Note 3 LTE (`hlte` / `SM-N9005`)](https://xdaforums.com/t/rom-10-one-ui-2-0-hlte-sm-n9005-one-ui-2-0-stable-1-1-for-samsung-galaxy-note-3-lte.4812634/)
 
 **Checksums (`OneUI2-Note3-hlte-Stable-1.2.zip`):**
-- **MD5:** `9cf5436c0c01cb159eacdee3039932f8`
-- **SHA-256:** `3d79004c5ad720241b4afa6111fa00b9019ffc027f65118acd71730a357c2435`
+- **MD5:** `fb02d264703a7554ca48949a25c762ea`
+- **SHA-256:** `df200e5356b2a459bffa4afd2c59a2f3920fdeb5bc1b363761bd70e6f0582c65`
 
 ---
 
@@ -33,7 +33,7 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
   - Calls, SMS, 4G LTE mobile data, IMEI, Bluetooth, GPS, and sensors working out of the box
   - Wi-Fi stays connected with screen off, real hardware Wi-Fi MAC address in **About phone → Status**, faster Wi-Fi/Bluetooth toggle response, and default `GB` (channels 1–13 & 5 GHz) regulatory domain when no SIM card is inserted
   - Persistent date & time across reboots via native Qualcomm `hlte_timekeep` (`libtime_genoff.so` + RTC offset backup)
-  - Dialer secret codes (`*#06#`, `*#0*#`, `*#1234#`, `*#0011#`, `*#0228#`) working out of the box
+  - Dialer secret codes (`*#06#`, `*#0*#`, `*#1234#`, `*#0011#`, `*#0228#`, `*#232338#`, `*#232339#`) working out of the box
 - **Camera (13MP Sony IMX135) & Flashlight**
   - Full 13MP photo & video capture, working tap-to-focus, smooth zoom, exposure compensation, clean video audio, fixed live **Effects / Filters** previews on Adreno 330, and fixed **"Server error"** crash when switching to front camera after using color effects/filters (`libseccameracore.so`)
   - Quick Settings **Flashlight brightness slider (Levels 1–5)** working natively on Note 3's MAX77803 hardware torch (`libcameraservice.so` → `/sys/class/leds/torch-sec1/brightness`)
@@ -41,7 +41,7 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
   - S Pen hover pointer cursor (`USP Level 30`), capacitive Recents & Back key taps with S Pen, and capacitive key backlight response on S Pen taps
   - Physical **RGB Notification & Charging LED** fixed end-to-end via custom Note 3 PM8941 QPNP HAL (`hlte_lights.c`), `Note3LedOverlay`, and `services.jar` Notification LED patch (auto-dimming blue / custom RGB blink for all default & high-priority apps, clean turn-off on wake/dismiss)
   - Capacitive buttons never light up while the screen is off
-  - Classic stock Galaxy Note 3 Oil Painting home & lock screen wallpapers (`SystemUI.apk` + `wallpaper-res.apk`)
+  - Stock Samsung **Wallpapers** picker (`DressRoom` + `DynamicLockscreen`) working from Settings, Home screen, and Gallery ("Set as wallpaper"), with classic stock Galaxy Note 3 Oil Painting home & lock screen defaults (`SystemUI.apk` + `wallpaper-res.apk`)
 - **Stock-Integrated Buttons Panel (`Note3Buttons`)**
   - Baked natively into **Settings → Advanced features → Buttons** (and Settings Search) with stock One UI 2.0 Light/Dark styling, RTL support, and **106 languages**:
     - Capacitive backlight master switch, timeout (`1.5s`, `3s`, `6s`, `10s`, or `Don't turn off` while screen is on), illuminate only when buttons are pressed, and S Pen tap backlight toggle
@@ -58,7 +58,7 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 ## Installation (TWRP)
 
 > [!IMPORTANT]
-> Make a full TWRP backup of your current ROM and EFS before flashing. This ROM is built for **`SM-N9005` (`hlte`)** with a >= 2.3 GiB `/system` partition (image size is `2158 MiB`).
+> Make a full TWRP backup of your current ROM and EFS before flashing. This ROM is built for **`SM-N9005` (`hlte`)** with a >= 2.3 GiB `/system` partition (image size is `2163 MiB`).
 
 ### Clean Flash (Recommended from another ROM)
 1. Boot into **TWRP Recovery**.

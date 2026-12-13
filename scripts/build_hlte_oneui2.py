@@ -63,7 +63,6 @@ DEBLOAT_PATHS = [
     "/system/app/AllshareMediaShare",
     "/system/app/AllshareFileShare",
     "/system/app/AutomationTest_FB",
-    "/system/app/WlanTest",
     "/system/app/SilentLog",
     "/system/app/DictDiotekForSec",
     "/system/app/ChocoEUKor",
@@ -92,7 +91,7 @@ DEBLOAT_PATHS = [
     "/system/app/Weather_SEP11.0",
     "/system/app/SamsungCalendar",
     "/system/app/sveservice",
-    # /system/priv-app bloat (Knox, stubs, diagnostics, unused services; Setup Wizard & secret-code handlers kept)
+    # /system/priv-app bloat (Knox, stubs, diagnostics, unused services; Setup Wizard, Wallpapers/DressRoom & secret-code handlers kept)
     "/system/priv-app/KnoxCore",
     "/system/priv-app/KnoxGuard",
     "/system/priv-app/KnoxKeyChain",
@@ -111,11 +110,9 @@ DEBLOAT_PATHS = [
     "/system/priv-app/SPPPushClient",
     "/system/priv-app/SDMConfig",
     "/system/priv-app/SendHelpMessage",
-    "/system/priv-app/DynamicLockscreen",
     "/system/priv-app/KeyguardMGSUpdator",
     "/system/priv-app/StickerStamp",
     "/system/priv-app/StoryService",
-    "/system/priv-app/DressRoom",
     "/system/priv-app/Crane",
     "/system/priv-app/SettingsBixby",
     "/system/priv-app/GoogleFeedback",
