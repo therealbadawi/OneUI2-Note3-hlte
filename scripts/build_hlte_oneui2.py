@@ -18,7 +18,7 @@ HLTE_BOOT = os.path.join(WORK, "hlte/boot.img")
 OUT_DIR = os.path.join(WORK, "out")
 STAGE_HLTE_VENDOR = os.path.join(WORK, "stage_hlte_vendor")
 STAGE_S5_OVERLAY = os.path.join(WORK, "stage_s5_overlay")
-FINAL_ZIP = os.environ.get("OUT_ZIP", os.path.join(WORK, "OneUI2-Note3-hlte-Stable-1.1.zip"))
+FINAL_ZIP = os.environ.get("OUT_ZIP", os.path.join(WORK, "OneUI2-Note3-hlte-Stable-1.2.zip"))
 
 # Target ext4 size: 588800 * 4096 = 2,411,724,800 bytes (2300 MiB)
 # Note 3 hlte system partition is 2,415,919,104 bytes (2304 MiB)
@@ -364,7 +364,7 @@ def build_system_img():
     debugfs_batch(S5_IMG, dump_cmds, write=False)
 
     # Use Mau's verified audio_policy_configuration_sec.xml (removes broken deep_buffer, routes all audio to primary)
-    mau_audio = os.environ.get("AUDIO_POLICY_XML", os.path.join(WORK, "audio_policy_configuration_sec.xml"))
+    mau_audio = "/storage/emulated/0/Download/AyuGram/audio_policy_configuration_sec.xml"
     if os.path.exists(mau_audio):
         shutil.copy2(mau_audio, os.path.join(STAGE_S5_OVERLAY, "etc/audio_policy_configuration_sec.xml"))
         print("Applied Mau's fixed audio_policy_configuration_sec.xml", flush=True)
@@ -909,22 +909,49 @@ def build_system_img():
         ])
     print("Prepared stock J4 SecSettings, PhotoEditor_Q2_Lite, and BeaconManager", flush=True)
 
-    # Fix Device Care -> Battery -> Battery usage crash (com.samsung.android.lool NPE on BatteryStatsManager.g.a()J):
-    # Without Exynos SDHMS, BatteryStatsManager.g (PowerUsage) is null; patch g.a()J @ 0x278bc8 to return 0L.
-    # Preserves Samsung's original META-INF platform cert (Android 10 skips full entry digest verify on /system/priv-app).
-    sm_orig = os.path.join(WORK, "SmartManager_v5.orig.apk")
-    sm_patched = os.path.join(WORK, "SmartManager_v5.patched.apk")
-    subprocess.run(["debugfs", "-R", f"dump /system/priv-app/SmartManager_v5/SmartManager_v5.apk {sm_orig}", S5_IMG], check=True)
-    with zipfile.ZipFile(sm_orig, "r") as zin, zipfile.ZipFile(sm_patched, "w") as zout:
+    # Fix Device Care -> Battery -> Battery usage (Screen-on time, hourly/7-day graphs, per-app usage) & Sleeping apps (MARs):
+    # S5 base removed SamsungDeviceHealthManagerService.apk (SDHMS) because J4's stock SDHMS runs Exynos 7570 thermal/DVFS.
+    # Restore J4's pure-Java SDHMS.apk with Exynos Thermal/Performance/ThermalLite/Others/Debugger & SSRM XML parser stripped,
+    # keeping ONLY Power (BarTender SQLite DB + SmartManagerProvider), Anomaly, MARs, and the "sdhms" Binder service,
+    # and stubbing the 10 non-null-checked Thermal/Performance/Others binder methods. SmartManager_v5.apk stays untouched stock!
+    sdhms_orig = os.path.join(WORK, "SDHMS.orig.apk")
+    sdhms_patched = os.path.join(WORK, "SDHMS.patched.apk")
+    subprocess.run(
+        ["debugfs", "-R", f"dump /system/priv-app/SamsungDeviceHealthManagerService/SamsungDeviceHealthManagerService.apk {sdhms_orig}", J4_IMG],
+        check=True,
+    )
+    sdhms_dex_patches = [
+        # MainApplication.onCreate(): unit 00de -> goto 0134 (+0x56), nop (skip Thermal, Performance, ThermalLite, Others, Debugger)
+        (0x360e0, "63003212", "28560000", "MainApplication.onCreate skip Thermal/Perf/Others/Dbg"),
+        # power.N.<init>(): unit 007a -> goto 0088 (+0x0e), nop (skip power.W PSM DVFS/siop_level and power.M thermal.siop.za)
+        (0x8e7a4, "2204f202", "280e0000", "power.N.<init> skip power.W and power.M"),
+        # Skip Exynos SSRM policy XML parsing & kill "SSRM Warning" AlertDialog completely
+        (0xb3c28, "63093212", "0e000000", "settings.g.b return early after saving mContext/mHandler"),
+        (0xb1518, "54105a067110370d00000c00541159067120861a10000e00", "0e00" + "0000" * 11, "settings.f.run -> return-void"),
+        (0xe6194, "38012e00", "0e000000", "pb.z.h (SSRM Warning dialog) -> return-void"),
+        # Safely stub the 10 non-null-checked Thermal/Performance/Others binder methods in com.sec.android.sdhms.c
+        (0x368bc, "5411d6021a00c3156e200a0801000c011f019c036e30c30d21030e00", "0e00" + "0000" * 13, "c.acquireGameSdkMaxlock"),
+        (0x368e8, "5411d6021a00c3156e200a0801000c011f019c036e10c50d01000e00", "0e00" + "0000" * 13, "c.destroyGameSdkMaxlock"),
+        (0x369ac, "5411d6021a00c3156e200a0801000c011f019c036e30cc0d21030e00", "0e00" + "0000" * 13, "c.initGameSdkMaxlock"),
+        (0x36c98, "5411d6021a00c3156e200a0801000c011f019c036e10cf0d01000e00", "0e00" + "0000" * 13, "c.releaseGameSdkMaxlock"),
+        (0x36624, "5411d6021a00c3156e200a0801000c011f019c036e10c90d01000a010f01", "130019fc0f00" + "0000" * 12, "c.getLRTemperature"),
+        (0x366f4, "5411d6021a00c3156e200a0801000c011f019c036e20ca0d21000a010f01", "130019fc0f00" + "0000" * 12, "c.getSsrmStatus"),
+        (0x36540, "5411d6021a00ab136e200a0801000c011f0111046e20641021000a010f01", "12000f00" + "0000" * 13, "c.isAIDAllowed"),
+        (0x36570, "5411d6021a0059136e200a0801000c011f0129026e203407210012010f01", "12000f00" + "0000" * 13, "c.isDownLoadingForUid"),
+        (0x365c4, "5411d6021a00c3156e200a0801000c011f019c036e10cd0d01000a010f01", "12000f00" + "0000" * 13, "c.isGameSupportLRP"),
+        (0x365f4, "5411d6021a00c3156e200a0801000c011f019c036e40d00d21430c011101", "12001100" + "0000" * 13, "c.supportVRTemperaturesInformation"),
+    ]
+    with zipfile.ZipFile(sdhms_orig, "r") as zin, zipfile.ZipFile(sdhms_patched, "w") as zout:
         for zi in zin.infolist():
             raw = zin.read(zi.filename)
             if zi.filename == "classes.dex":
                 dex = bytearray(raw)
-                off = 0x278bc8
-                orig_insns = bytes.fromhex("5422366e6e10097402000b001000")
-                new_insns = bytes.fromhex("1600000010000000000000000000")
-                assert dex[off:off+14] == orig_insns, f"SmartManager_v5 g.a()J mismatch: {dex[off:off+14].hex()}"
-                dex[off:off+14] = new_insns
+                for off, exp_hex, rep_hex, lbl in sdhms_dex_patches:
+                    exp = bytes.fromhex(exp_hex)
+                    rep = bytes.fromhex(rep_hex)
+                    assert len(exp) == len(rep), f"SDHMS {lbl} length mismatch"
+                    assert bytes(dex[off:off+len(exp)]) == exp, f"SDHMS {lbl} mismatch @ 0x{off:x}: {dex[off:off+len(exp)].hex()}"
+                    dex[off:off+len(rep)] = rep
                 # Update DEX SHA-1 signature (bytes 12..32) and Adler-32 checksum (bytes 8..12)
                 dex[12:32] = hashlib.sha1(dex[32:]).digest()
                 dex[8:12] = struct.pack("<I", zlib.adler32(dex[12:]) & 0xFFFFFFFF)
@@ -940,13 +967,16 @@ def build_system_img():
                     nzi.extra = b"\x00" * pad
             zout.writestr(nzi, raw)
     add_cmds.extend([
-        "rm /system/priv-app/SmartManager_v5/SmartManager_v5.apk",
-        f"write {sm_patched} /system/priv-app/SmartManager_v5/SmartManager_v5.apk",
-        "sif /system/priv-app/SmartManager_v5/SmartManager_v5.apk mode 0100644",
-        "sif /system/priv-app/SmartManager_v5/SmartManager_v5.apk uid 0",
-        "sif /system/priv-app/SmartManager_v5/SmartManager_v5.apk gid 0",
+        "mkdir /system/priv-app/SamsungDeviceHealthManagerService",
+        "sif /system/priv-app/SamsungDeviceHealthManagerService mode 040755",
+        "sif /system/priv-app/SamsungDeviceHealthManagerService uid 0",
+        "sif /system/priv-app/SamsungDeviceHealthManagerService gid 0",
+        f"write {sdhms_patched} /system/priv-app/SamsungDeviceHealthManagerService/SamsungDeviceHealthManagerService.apk",
+        "sif /system/priv-app/SamsungDeviceHealthManagerService/SamsungDeviceHealthManagerService.apk mode 0100644",
+        "sif /system/priv-app/SamsungDeviceHealthManagerService/SamsungDeviceHealthManagerService.apk uid 0",
+        "sif /system/priv-app/SamsungDeviceHealthManagerService/SamsungDeviceHealthManagerService.apk gid 0",
     ])
-    print("Patched SmartManager_v5.apk (BatteryStatsManager.g.a()J -> return 0L)", flush=True)
+    print("Restored Power-only SamsungDeviceHealthManagerService.apk (SDHMS) + kept stock SmartManager_v5.apk", flush=True)
 
     # Fix SamsungCamera live effect/filter preview thumbnails on Adreno 330:
     # All 14 ThumbnailProgram shaders in libcamera_effect_processor_jni.so use
@@ -1594,7 +1624,7 @@ md5of() {{ head -c "$2" "$1" | md5sum | cut -d' ' -f1; }}
 
 ui_print "=========================================="
 ui_print " One UI 2.0 for Galaxy Note 3 (SM-N9005)"
-ui_print "              Stable 1.1"
+ui_print "              Stable 1.2"
 ui_print "=========================================="
 
 BL=$(getprop ro.boot.bootloader)
@@ -1649,6 +1679,7 @@ exit 0
     os.chmod(ub_path, 0o755)
 
     print(f"\n=== Step 7: Creating {FINAL_ZIP} ===", flush=True)
+    os.makedirs(os.path.dirname(FINAL_ZIP), exist_ok=True)
     if os.path.exists(FINAL_ZIP):
         os.remove(FINAL_ZIP)
     # Use -0 (store) since system.img.gz is already gzip-compressed (fast & TWRP-friendly)

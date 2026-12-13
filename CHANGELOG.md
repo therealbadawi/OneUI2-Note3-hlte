@@ -2,6 +2,14 @@
 
 All notable changes for **One UI 2.0 (Android 10) for Samsung Galaxy Note 3 (`SM-N9005` / `hlte`)**.
 
+## Stable 1.2 (2026-12-13)
+
+### Fixes & Improvements
+- **Device Care Battery Usage, Screen-on Time & Sleeping Apps (`SDHMS` + `SmartManager_v5`):**
+  - Restored Samsung's pure-Java `SamsungDeviceHealthManagerService.apk` (`SDHMS`) from stock J4 to `/system/priv-app/SamsungDeviceHealthManagerService/` with Exynos 7570 thermal/SIOP/DVFS modules (`Thermal`, `Performance`, `ThermalLite`, `Others`, `Debugger`, `power.W`, `power.M`) and SSRM XML parsing (`settings.g.b` / `SSRM Warning` dialog) cleanly stripped for Snapdragon 800 (`hlte`).
+  - Kept `"Power"` (`BarTender` SQLite DB + `SmartManagerProvider`), `"Anomaly"`, `"MARs"` (Sleeping apps / App power management), and the `"sdhms"` Binder service active, and safely stubbed the 10 non-null-checked Thermal/Performance/Others binder methods.
+  - Restored untouched stock `SmartManager_v5.apk` (reverted the earlier `0L` Screen-on Time crash workaround), restoring real **Screen on time**, hourly & 7-day battery graphs, per-app battery drain stats, and **Sleeping apps** in **Settings → Device care → Battery**.
+
 ## Stable 1.1 (2026-12-13)
 
 ### Fixes & Improvements

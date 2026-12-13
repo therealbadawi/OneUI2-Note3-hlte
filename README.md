@@ -3,7 +3,7 @@
 ![Android](https://img.shields.io/badge/Android-10-3DDC84?logo=android&logoColor=white)
 ![One UI](https://img.shields.io/badge/One%20UI-2.0-1428A0?logo=samsung&logoColor=white)
 ![Device](https://img.shields.io/badge/Device-Galaxy%20Note%203%20(hlte)-blue)
-![Status](https://img.shields.io/badge/Release-Stable%201.1-brightgreen)
+![Status](https://img.shields.io/badge/Release-Stable%201.2-brightgreen)
 [![XDA Thread](https://img.shields.io/badge/XDA-Forum%20Thread-F59714?logo=xdadevelopers&logoColor=white)](https://xdaforums.com/t/rom-10-one-ui-2-0-hlte-sm-n9005-one-ui-2-0-stable-1-1-for-samsung-galaxy-note-3-lte.4812634/)
 
 A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Samsung Galaxy Note 3 LTE (`SM-N9005` / `hlte`, MSM8974)**, combining the 32-bit Galaxy J4 (`SM-J400F` `J400FXXU9CVF1`) One UI 2.0 base with LineageOS 17.1 `hlte` kernel/vendor and custom native Note 3 HALs, daemons, and stock-integrated Settings extensions.
@@ -17,13 +17,13 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 
 | Release | File | Size | Download |
 |---|---|---|---|
-| **Stable 1.1** | `OneUI2-Note3-hlte-Stable-1.1.zip` | ~1.15 GB | [GitHub Releases](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/download/v1.1/OneUI2-Note3-hlte-Stable-1.1.zip) · [Google Drive](https://drive.google.com/file/d/1dCHALWtfyV1Yh0n7L05B-vhbwkOufou3/view?usp=drivesdk) |
+| **Stable 1.2** *(Latest)* | `OneUI2-Note3-hlte-Stable-1.2.zip` | ~1.16 GB | [GitHub Releases](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/download/v1.2/OneUI2-Note3-hlte-Stable-1.2.zip) |
 
-- **XDA Forums Thread:** [One UI 2.0 Stable 1.1 for Samsung Galaxy Note 3 LTE (`hlte` / `SM-N9005`)](https://xdaforums.com/t/rom-10-one-ui-2-0-hlte-sm-n9005-one-ui-2-0-stable-1-1-for-samsung-galaxy-note-3-lte.4812634/)
+- **XDA Forums Thread:** [One UI 2.0 for Samsung Galaxy Note 3 LTE (`hlte` / `SM-N9005`)](https://xdaforums.com/t/rom-10-one-ui-2-0-hlte-sm-n9005-one-ui-2-0-stable-1-1-for-samsung-galaxy-note-3-lte.4812634/)
 
-**Checksums (`OneUI2-Note3-hlte-Stable-1.1.zip`):**
-- **MD5:** `bb0a219ec84ddd5d7e8c7b87dae41789`
-- **SHA-256:** `d4a45191d3d98a8d4b6852f1bf0021f6e97a4bce43a6e7219535410689563af4`
+**Checksums (`OneUI2-Note3-hlte-Stable-1.2.zip`):**
+- **MD5:** `15fc9c9b752cdb4a3949bf6c37fabc50`
+- **SHA-256:** `d2c759da00a8d5b3a15efa2d1f8bbd837edf11fd5f014cccbe49d5237860e8a5`
 
 ---
 
@@ -45,9 +45,10 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
     - Capacitive backlight master switch, timeout (`1.5s`, `3s`, `6s`, `10s`, or `Don't turn off` while screen is on), illuminate only when buttons are pressed, and S Pen tap backlight toggle
     - Quick launch Camera (`Off`, `Double press · Home button`, `Double press · Power button`)
     - Answer call with Home button, End call with Power button, Prevent ringing (`Power + Vol Up`), and Touch interactions vibration
-- **Extras & Polish**
+- **Device Care, Battery Usage & Polish**
+  - Full **Device Care → Battery usage** working with real **Screen on time**, hourly & 7-day graphs, per-app battery drain stats, and **Sleeping apps (MARs)** via a custom Power-only Snapdragon-safe `SamsungDeviceHealthManagerService` (`SDHMS`) + untouched stock `SmartManager_v5` (zero Exynos thermal/DVFS throttling, zero SSRM warnings)
   - **Dual Messenger** restored and unlocked for **all user-installed apps**
-  - Stock Samsung Photo Editor & Battery Usage fixed; unsupported fingerprint setup options cleanly removed
+  - Stock Samsung Photo Editor working; unsupported fingerprint setup options cleanly removed
   - Safe debloat, 1 GB ZRAM swap, and balanced MSM8974 interactive governor & I/O tuning
 
 ---
@@ -55,17 +56,17 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 ## Installation (TWRP)
 
 > [!IMPORTANT]
-> Make a full TWRP backup of your current ROM and EFS before flashing. This ROM is built for **`SM-N9005` (`hlte`)** with a >= 2.3 GiB `/system` partition (image size is `2148 MiB`).
+> Make a full TWRP backup of your current ROM and EFS before flashing. This ROM is built for **`SM-N9005` (`hlte`)** with a >= 2.3 GiB `/system` partition (image size is `2149 MiB`).
 
 ### Clean Flash (Recommended from another ROM)
 1. Boot into **TWRP Recovery**.
 2. Go to **Wipe → Advanced Wipe** and wipe: `Dalvik / ART Cache`, `Cache`, `System`, and `Data`.
-3. Flash `OneUI2-Note3-hlte-Stable-1.1.zip`.
+3. Flash `OneUI2-Note3-hlte-Stable-1.2.zip`.
 4. Reboot to System (first boot takes ~3–5 minutes).
 
-### Dirty Flash (Upgrading from Beta 8 / Stable 1.0)
+### Dirty Flash (Upgrading from Stable 1.0 / 1.1 / Beta 8)
 1. Boot into **TWRP Recovery**.
-2. Flash `OneUI2-Note3-hlte-Stable-1.1.zip`.
+2. Flash `OneUI2-Note3-hlte-Stable-1.2.zip`.
 3. Wipe `Dalvik / ART Cache` and `Cache`, then reboot.
 
 ---
@@ -74,7 +75,7 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 
 ```text
 ├── README.md                                  # Project overview, download & installation guide
-├── CHANGELOG.md                               # Full changelog from Beta series to Stable 1.0
+├── CHANGELOG.md                               # Full changelog from Beta series to Stable 1.2
 ├── native/                                    # Custom ARM32 C HALs & daemons for hlte
 │   ├── README.md
 │   ├── hlte_lights.c                          # PM8941 QPNP RGB Notification & Charging LED HAL
