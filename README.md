@@ -60,8 +60,8 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 > [!WARNING]
 > **Required Firmware Base:** Your `SM-N9005` (`hlte`) **must** be on the latest official Samsung Android 5.0 Lollipop **Bootloader (`BL`)**, **Modem/Baseband (`CP`)**, and **CSC** before flashing — outdated or mismatched `BL`/`CP`/`CSC` can cause **missing IMEI / No SIM** or **Wi-Fi finding 0 networks**.
 >
-> - **Tested & Recommended Firmware:** Nordic Countries (`NEE`) — **`N9005XXSGBQD1`** (Android 5.0 Lollipop Full Files)
-> - **Download (SamFw):** [SM-N9005 Nordic (`NEE`) Stock Firmware (`N9005XXSGBQD1`)](https://samfw.com/firmware/SM-N9005/NEE)
+> - **Tested & Recommended Firmware:** Nordic Countries (`NEE`) — **`N9005XXSGBQD1`** (BL) / **`N9005XXUGPQB1`** (CP / Baseband) — Android 5.0 Lollipop Full Files
+> - **Download (SamFw):** [SM-N9005 Nordic (`NEE`) Stock Firmware (`N9005XXSGBQD1` / `N9005XXUGPQB1`)](https://samfw.com/firmware/SM-N9005/NEE)
 > - If you hit IMEI, SIM, or Wi-Fi scanning issues, flash the `BL` and `CP` (or full `BL` + `AP` + `CP` + `CSC` stock firmware once before installing TWRP) via **Odin**, then flash TWRP and this ROM.
 
 ---
