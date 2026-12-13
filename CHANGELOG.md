@@ -2,6 +2,16 @@
 
 All notable changes for **One UI 2.0 (Android 10) for Samsung Galaxy Note 3 (`SM-N9005` / `hlte`)**.
 
+## Stable 1.1 (2026-12-13)
+
+### Fixes & Improvements
+- **Camera "Server error" crash fix (`libseccameracore.so`):** Patched `ShotSingle::startPreview()` (`0x4066a`) to stop prematurely spawning `controlMsgThread` before `initializeBeauty()` succeeds, preventing `cameraserver` `SIGABRT` (`FORTIFY: pthread_mutex_lock called on a destroyed mutex`) when switching to the front camera after applying color effects/filters.
+- **Notification LED fix (`services.jar` + `hlte_lights.c`):**
+  - Patched `NotificationManagerService$SettingsObserver.update()` so `led_indicator_missed_event` defaults to `1` (matching `BatteryService`) while still respecting **Settings → Notifications → LED indicator**.
+  - Patched `NotificationRecord.calculateLights()` so all default/high-importance app notifications blink blue `#ff0000ff` (or the app's custom RGB color) even when Android 10 `NotificationChannel.shouldShowLights()` defaults to `false`, while still obeying silent/low-priority channels, DND, and screen-on.
+  - Updated `hlte_lights.c` to route default blue notification blink (`500/5000`) through stock Note 3 `led_pattern 3` (supporting light-sensor auto-dimming) and reset `led_pattern` to `0` before custom RGB `led_blink`/`led_r/g/b` writes.
+  - Removed stale pre-compiled `services.{odex,vdex,art}` (~48 MiB smaller `/system` image: `2148 MiB`).
+
 ## Stable 1.0 (2026-12-12)
 
 ### New Features

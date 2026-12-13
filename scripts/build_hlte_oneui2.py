@@ -18,7 +18,7 @@ HLTE_BOOT = os.path.join(WORK, "hlte/boot.img")
 OUT_DIR = os.path.join(WORK, "out")
 STAGE_HLTE_VENDOR = os.path.join(WORK, "stage_hlte_vendor")
 STAGE_S5_OVERLAY = os.path.join(WORK, "stage_s5_overlay")
-FINAL_ZIP = os.environ.get("OUT_ZIP", os.path.join(WORK, "OneUI2-Note3-hlte-Stable-1.0.zip"))
+FINAL_ZIP = os.environ.get("OUT_ZIP", os.path.join(WORK, "OneUI2-Note3-hlte-Stable-1.1.zip"))
 
 # Target ext4 size: 588800 * 4096 = 2,411,724,800 bytes (2300 MiB)
 # Note 3 hlte system partition is 2,415,919,104 bytes (2304 MiB)
@@ -35,6 +35,10 @@ DEBLOAT_PATHS = [
     # Remove stale oat/vdex for wifi-service.jar (we disable unsupported connected MAC randomization to fix Wi-Fi MAC & turn-on speed)
     "/system/framework/oat/arm/wifi-service.odex",
     "/system/framework/oat/arm/wifi-service.vdex",
+    # Remove stale oat/vdex/art for services.jar (we patch NotificationManagerService & NotificationRecord for Note 3 Notification LED)
+    "/system/framework/oat/arm/services.odex",
+    "/system/framework/oat/arm/services.vdex",
+    "/system/framework/oat/arm/services.art",
     # Remove S5 shell timekeep script (replaced by native /system/vendor/bin/hlte_timekeep)
     "/system/bin/s5port_timekeep.sh",
     # Non-essential system directories / files
@@ -810,7 +814,7 @@ def build_system_img():
     ])
 
     # Install Mau's sec_touchkey.kl (maps Note 3 scancode 139 Menu -> APP_SWITCH Recents + vibration)
-    mau_kl = os.environ.get("SEC_TOUCHKEY_KL", os.path.join(WORK, "sec_touchkey.kl"))
+    mau_kl = "/storage/emulated/0/Download/AyuGram/sec_touchkey.kl"
     if os.path.exists(mau_kl):
         kl_local = os.path.join(WORK, "sec_touchkey.kl")
         shutil.copy2(mau_kl, kl_local)
@@ -854,7 +858,8 @@ def build_system_img():
     # Remove Fingerprint completely from Setup Wizard & Settings:
     # S5 Stable 1.0 patched SecSettings.apk (SecurityUtils.hasFingerprintFeature -> true) and
     # services.jar (BiometricFeature/FingerprintService) to force fingerprint ON for S5.
-    # Restore untouched stock J4 SecSettings.apk + services.jar (+ J4 services.{art,odex,vdex}).
+    # Restore untouched stock J4 SecSettings.apk (stock J4 services.jar is patched below for
+    # Notification LED, with stale services.{art,odex,vdex} removed in DEBLOAT_PATHS).
     # Also add stock J4 PhotoEditor_Q2_Lite (Gallery Photo Editor) + BeaconManager (Nearby Device Scanning).
     j4_stage = os.path.join(WORK, "stage_j4")
     if os.path.exists(j4_stage):
@@ -862,10 +867,6 @@ def build_system_img():
     os.makedirs(j4_stage, exist_ok=True)
     j4_replace_files = [
         "/system/priv-app/SecSettings/SecSettings.apk",
-        "/system/framework/services.jar",
-        "/system/framework/oat/arm/services.art",
-        "/system/framework/oat/arm/services.odex",
-        "/system/framework/oat/arm/services.vdex",
     ]
     j4_dump_cmds = []
     for fpath in j4_replace_files:
@@ -906,7 +907,7 @@ def build_system_img():
             f"sif {fpath} uid 0",
             f"sif {fpath} gid 0",
         ])
-    print("Prepared stock J4 SecSettings, services.jar (+oat), PhotoEditor_Q2_Lite, and BeaconManager", flush=True)
+    print("Prepared stock J4 SecSettings, PhotoEditor_Q2_Lite, and BeaconManager", flush=True)
 
     # Fix Device Care -> Battery -> Battery usage crash (com.samsung.android.lool NPE on BatteryStatsManager.g.a()J):
     # Without Exynos SDHMS, BatteryStatsManager.g (PowerUsage) is null; patch g.a()J @ 0x278bc8 to return 0L.
@@ -1145,6 +1146,42 @@ def build_system_img():
     ])
     print("Patched SamsungCamera.apk (14 ThumbnailProgram shaders -> GLSL ES 1.00 for Adreno 330)", flush=True)
 
+    # Fix cameraserver SIGABRT ("Server error occurred. Restart Camera.") when using
+    # filters/color effects and then switching to front camera:
+    # In /system/lib/libseccameracore.so, ShotSingle::startPreview() (0x4066a..0x40687)
+    # prematurely spawns controlMsgThread (this+0x7a24) alongside initBeautyThread BEFORE
+    # initializeBeauty() succeeds. When SAIV_BeautySolution init fails (mIsBeautyInitialized
+    # at this+0x7a14 remains 0), stopPreview()/finishProcessing() skip releaseBeauty(),
+    # leaving controlMsgThread running while ~ShotSingle() destroys mutex this+0x7a28 ->
+    # FORTIFY: pthread_mutex_lock called on a destroyed mutex (SIGABRT) on camera switch.
+    # initializeBeauty() ALREADY spawns controlMsgThread at 0x414dc..0x414f0 once
+    # mIsBeautyInitialized = 1, and startPreview() joins initBeautyThread before returning.
+    # Branching 0x4066a -> 0x4057c restores the 1:1 mControlMsgThread <-> mIsBeautyInitialized invariant.
+    seccam_orig = os.path.join(WORK, "libseccameracore.orig.so")
+    seccam_patched = os.path.join(WORK, "libseccameracore.patched.so")
+    subprocess.run(["debugfs", "-R", f"dump /system/lib/libseccameracore.so {seccam_orig}", S5_IMG], check=True)
+    with open(seccam_orig, "rb") as f:
+        seccam_bytes = bytearray(f.read())
+    seccam_off = 0x4066A
+    seccam_expected = bytes.fromhex(
+        "47f62420215800297ff483af0e492044234679440a68002105f086ed79e7"
+    )
+    assert bytes(seccam_bytes[seccam_off:seccam_off + len(seccam_expected)]) == seccam_expected, (
+        "libseccameracore.so ShotSingle::startPreview bytes mismatch"
+    )
+    # Thumb-16 `b 0x4057c` (e787 -> 87 e7) + 14x Thumb `nop` (bf00 -> 00 bf)
+    seccam_bytes[seccam_off:seccam_off + len(seccam_expected)] = bytes.fromhex("87e7") + bytes.fromhex("00bf") * 14
+    with open(seccam_patched, "wb") as f:
+        f.write(seccam_bytes)
+    add_cmds.extend([
+        "rm /system/lib/libseccameracore.so",
+        f"write {seccam_patched} /system/lib/libseccameracore.so",
+        "sif /system/lib/libseccameracore.so mode 0100644",
+        "sif /system/lib/libseccameracore.so uid 0",
+        "sif /system/lib/libseccameracore.so gid 0",
+    ])
+    print("Patched libseccameracore.so (ShotSingle::startPreview orphaned controlMsgThread crash fix)", flush=True)
+
     # Restore Dual Messenger (DAAgent.apk from stock J4) + unlock ALL user-installed apps:
     # 1. Patch com.samsung.bbccommon.jar PmWrapper.getPossibleDualAppPackages to return all enabled
     #    user-installed apps ((flags & FLAG_SYSTEM) == 0 && enabled) instead of only the 19 whitelisted apps.
@@ -1284,6 +1321,59 @@ def build_system_img():
         "sif /system/framework/wifi-service.jar gid 0",
     ])
     print("Patched wifi-service.jar (fixed Wi-Fi MAC address in About phone + disabled unsupported MAC randomization)", flush=True)
+
+    # Fix Note 3 Notification LED in /system/framework/services.jar (classes2.dex):
+    # 1. NotificationManagerService$SettingsObserver.update() @ 0x294b30:
+    #    Change Settings.System.getIntForUser("led_indicator_missed_event", default=v2(0)) -> v3(1)
+    #    matching BatteryService so dirty flashes / unset keys default to LED enabled while still
+    #    respecting Settings -> Notifications -> LED indicator when toggled off.
+    # 2. NotificationRecord.calculateLights() @ 0x29f70c & 0x29f71a:
+    #    Android 10 NotificationChannel defaults mLights=false so modern apps that omit
+    #    channel.enableLights(true) never blink. NOP the shouldShowLights() branch (0x29f70c)
+    #    and dead fallback (0x29f71a) so all importance >= DEFAULT notifications (enforced by
+    #    buzzBeepBlinkLocked/canShowLightsLocked) blink blue #ff0000ff (or channel custom RGB),
+    #    while silent/low-priority notifications, DND, screen-on, and LED Indicator switch still work.
+    svc_orig = os.path.join(WORK, "services.orig.jar")
+    svc_patched = os.path.join(WORK, "services.patched.jar")
+    subprocess.run(["debugfs", "-R", f"dump /system/framework/services.jar {svc_orig}", J4_IMG], check=True)
+    with zipfile.ZipFile(svc_orig, "r") as zin, zipfile.ZipFile(svc_patched, "w") as zout:
+        for zi in zin.infolist():
+            raw = zin.read(zi.filename)
+            if zi.filename == "classes2.dex":
+                dex = bytearray(raw)
+                # 1. SettingsObserver.update: invoke-static {v0,v4,v2,v1} (4071 146d 1240) -> {v0,v4,v3,v1} (4071 146d 1340)
+                s1 = 0x294ae8 + 16 + 0x1a * 2  # 0x294b2c
+                assert dex[s1:s1+6] == bytes.fromhex("71406d144012"), f"services.jar s1 mismatch: {dex[s1:s1+6].hex()}"
+                dex[s1+4:s1+6] = bytes.fromhex("4013")
+                # 2. NotificationRecord.calculateLights: NOP if-eqz v4,+8 @ 0x0044 and goto+2;const/4 v4,0 @ 0x004b
+                s2 = 0x29f674 + 16 + 0x44 * 2  # 0x29f70c
+                assert dex[s2:s2+4] == bytes.fromhex("38040800"), f"services.jar s2 mismatch: {dex[s2:s2+4].hex()}"
+                dex[s2:s2+4] = bytes.fromhex("00000000")
+                s3 = 0x29f674 + 16 + 0x4b * 2  # 0x29f71a
+                assert dex[s3:s3+4] == bytes.fromhex("28021204"), f"services.jar s3 mismatch: {dex[s3:s3+4].hex()}"
+                dex[s3:s3+4] = bytes.fromhex("00000000")
+                dex[12:32] = hashlib.sha1(dex[32:]).digest()
+                dex[8:12] = struct.pack("<I", zlib.adler32(dex[12:]) & 0xFFFFFFFF)
+                raw = bytes(dex)
+            nzi = zipfile.ZipInfo(filename=zi.filename, date_time=zi.date_time)
+            nzi.compress_type = zi.compress_type
+            nzi.external_attr = zi.external_attr
+            if zi.compress_type == zipfile.ZIP_STORED:
+                data_off = zout.fp.tell() + 30 + len(zi.filename.encode("utf-8"))
+                pad = (4 - (data_off % 4)) % 4
+                if pad:
+                    nzi.extra = b"\x00" * pad
+            zout.writestr(nzi, raw)
+    with zipfile.ZipFile(svc_patched, "r") as zchk:
+        assert zchk.testzip() is None, "Patched services.jar ZIP check failed"
+    add_cmds.extend([
+        "rm /system/framework/services.jar",
+        f"write {svc_patched} /system/framework/services.jar",
+        "sif /system/framework/services.jar mode 0100644",
+        "sif /system/framework/services.jar uid 0",
+        "sif /system/framework/services.jar gid 0",
+    ])
+    print("Patched services.jar (Notification LED: default enabled + blinks for all default/high-priority apps)", flush=True)
 
     # Patch hlte /system/vendor/etc/init/hw/init.qcom.rc for faster One UI 2.0 Wi-Fi startup:
     # 1. Declare ISupplicant@1.2 and ISehSupplicant@2.0 on service wpa_supplicant so hwservicemanager
@@ -1504,7 +1594,7 @@ md5of() {{ head -c "$2" "$1" | md5sum | cut -d' ' -f1; }}
 
 ui_print "=========================================="
 ui_print " One UI 2.0 for Galaxy Note 3 (SM-N9005)"
-ui_print "              Stable 1.0"
+ui_print "              Stable 1.1"
 ui_print "=========================================="
 
 BL=$(getprop ro.boot.bootloader)

@@ -254,6 +254,14 @@ static int apply_svc_led_locked(const struct light_state_t *state) {
         off_ms = (state->flashOffMS > 0) ? state->flashOffMS : 0;
     }
 
+    if (rgb == 0x000000ffu && on_ms == 500 && off_ms == 5000) {
+        /* Default Samsung blue notification blink -> led_pattern 3 (supports led_lowpower dimming) */
+        return write_int(LED_PATTERN_PATH, 3);
+    }
+
+    /* Reset on_patt to 0 before driving custom RGB via led_r/g/b or led_blink */
+    (void)write_str(LED_PATTERN_PATH, "0\n");
+
     if (on_ms == 0 && off_ms == 0) {
         unsigned int r = (rgb >> 16) & 0xffu;
         unsigned int g = (rgb >> 8) & 0xffu;
