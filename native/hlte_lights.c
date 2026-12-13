@@ -216,15 +216,20 @@ static int set_light_buttons(struct light_device_t *dev, const struct light_stat
 }
 
 static int turn_off_led_locked(void) {
-    int err = write_str(LED_PATTERN_PATH, "0\n");
-    if (err != 0) {
-        err = write_str(LED_BLINK_PATH, "0x00000000 0 0\n");
-    }
-    return err;
+    int err1 = write_str(LED_PATTERN_PATH, "0\n");
+    int err2 = write_str(LED_BLINK_PATH, "0x00000000 0 0\n");
+    return (err1 == 0 || err2 == 0) ? 0 : err1;
 }
 
 static int apply_svc_led_locked(const struct light_state_t *state) {
-    if (state == NULL) {
+    if (state == NULL || state->flashMode == LIGHT_FLASH_NONE) {
+        /*
+         * Samsung One UI 2.0 LightsService (config_using_patterned_svc_led=true)
+         * clears mSvcLedState to 0 without zeroing mSvcLedColor, then calls the HAL
+         * with flashMode=LIGHT_FLASH_NONE (0) and the stale previous notification color.
+         * All active SvcLED states use flashMode 10..14 or LIGHT_FLASH_TIMED/HARDWARE,
+         * so LIGHT_FLASH_NONE (0) must always turn the LED off unconditionally.
+         */
         return turn_off_led_locked();
     }
 
@@ -300,7 +305,8 @@ static int set_light_attention(struct light_device_t *dev, const struct light_st
         st = *state;
         if (st.flashMode == LIGHT_FLASH_HARDWARE) {
             if (st.flashOnMS > 0 && st.flashOffMS == 0) {
-                st.flashMode = LIGHT_FLASH_NONE;
+                st.flashOnMS = 0;
+                st.flashOffMS = 0;
             }
             st.color = 0x000000ffu;
         } else if (st.flashMode == LIGHT_FLASH_NONE) {

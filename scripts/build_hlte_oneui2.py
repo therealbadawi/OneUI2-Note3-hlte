@@ -1550,6 +1550,76 @@ def build_system_img():
                     f"sif {dst} gid 0",
                 ])
 
+        # Replace Galaxy S5 crystal default lockscreen wallpapers inside SystemUI.apk with Note 3 Oil Painting
+        # (matching default_wallpaper.webp on Home screen). Leaves classes.dex byte-identical so SystemUI/oat stays valid.
+        with zipfile.ZipFile(wp_apk, "r") as zwp:
+            note3_lock_webp = zwp.read("res/drawable-xhdpi-v4/default_wallpaper.webp")
+            note3_lock_thumb = zwp.read("res/drawable-xhdpi-v4/default_thumb.webp")
+        sui_orig = os.path.join(WORK, "SystemUI.orig.apk")
+        sui_patched = os.path.join(WORK, "SystemUI.patched.apk")
+        subprocess.run(["debugfs", "-R", f"dump /system/priv-app/SystemUI/SystemUI.apk {sui_orig}", S5_IMG], check=True)
+        lock_full_targets = {
+            "res/drawable-xhdpi-v4/keyguard_default_wallpaper.webp",
+            "res/drawable-xhdpi-v4/keyguard_default_wallpaper_gold.webp",
+            "res/drawable-xhdpi-v4/keyguard_default_wallpaper_orchid.webp",
+            "res/drawable-xhdpi-v4/keyguard_default_wallpaper_purple.webp",
+        }
+        lock_thumb_targets = {
+            "res/drawable-xhdpi-v4/keyguard_default_wallpaper_thumbnail.webp",
+            "res/drawable-xhdpi-v4/keyguard_default_wallpaper_thumbnail_gold.webp",
+            "res/drawable-xhdpi-v4/keyguard_default_wallpaper_thumbnail_orchid.webp",
+            "res/drawable-xhdpi-v4/keyguard_default_wallpaper_thumbnail_purple.webp",
+        }
+        replaced_full = 0
+        replaced_thumb = 0
+        with zipfile.ZipFile(sui_orig, "r") as zin, zipfile.ZipFile(sui_patched, "w") as zout:
+            for zi in zin.infolist():
+                if zi.filename in lock_full_targets:
+                    raw = note3_lock_webp
+                    replaced_full += 1
+                elif zi.filename in lock_thumb_targets:
+                    raw = note3_lock_thumb
+                    replaced_thumb += 1
+                else:
+                    raw = zin.read(zi.filename)
+                nzi = zipfile.ZipInfo(filename=zi.filename, date_time=zi.date_time)
+                nzi.compress_type = zi.compress_type
+                nzi.external_attr = zi.external_attr
+                if zi.compress_type == zipfile.ZIP_STORED:
+                    data_off = zout.fp.tell() + 30 + len(zi.filename.encode("utf-8"))
+                    pad = (4 - (data_off % 4)) % 4
+                    if pad:
+                        nzi.extra = b"\x00" * pad
+                zout.writestr(nzi, raw)
+        assert replaced_full == 4 and replaced_thumb == 4, f"SystemUI lockscreen targets mismatch: full={replaced_full} thumb={replaced_thumb}"
+        with zipfile.ZipFile(sui_patched, "r") as zchk:
+            assert zchk.testzip() is None, "Patched SystemUI.apk ZIP integrity check failed"
+        add_cmds.extend([
+            "rm /system/priv-app/SystemUI/SystemUI.apk",
+            f"write {sui_patched} /system/priv-app/SystemUI/SystemUI.apk",
+            "sif /system/priv-app/SystemUI/SystemUI.apk mode 0100644",
+            "sif /system/priv-app/SystemUI/SystemUI.apk uid 0",
+            "sif /system/priv-app/SystemUI/SystemUI.apk gid 0",
+        ])
+        print("Patched SystemUI.apk (replaced S5 crystal lockscreen defaults with Note 3 Oil Painting)", flush=True)
+
+        # Rename Gallery wallpaper folder in /system/bin/s5port_wallpapers.sh from Polish "Tapety S5" -> "Note 3 Wallpapers"
+        wpsh_local = os.path.join(WORK, "s5port_wallpapers.sh")
+        subprocess.run(["debugfs", "-R", f"dump /system/bin/s5port_wallpapers.sh {wpsh_local}", S5_IMG], check=True)
+        with open(wpsh_local, "r", encoding="utf-8") as f:
+            wpsh = f.read()
+        wpsh = wpsh.replace("Tapety S5", "Note 3 Wallpapers")
+        with open(wpsh_local, "w", encoding="utf-8") as f:
+            f.write(wpsh)
+        add_cmds.extend([
+            "rm /system/bin/s5port_wallpapers.sh",
+            f"write {wpsh_local} /system/bin/s5port_wallpapers.sh",
+            "sif /system/bin/s5port_wallpapers.sh mode 0100755",
+            "sif /system/bin/s5port_wallpapers.sh uid 0",
+            "sif /system/bin/s5port_wallpapers.sh gid 0",
+        ])
+        print("Updated /system/bin/s5port_wallpapers.sh (Gallery folder -> Note 3 Wallpapers)", flush=True)
+
     print(f"Applying {len(add_cmds)} debugfs write commands...", flush=True)
     debugfs_batch(out_sys, add_cmds, write=True)
 

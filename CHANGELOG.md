@@ -9,6 +9,12 @@ All notable changes for **One UI 2.0 (Android 10) for Samsung Galaxy Note 3 (`SM
   - Restored Samsung's pure-Java `SamsungDeviceHealthManagerService.apk` (`SDHMS`) from stock J4 to `/system/priv-app/SamsungDeviceHealthManagerService/` with Exynos 7570 thermal/SIOP/DVFS modules (`Thermal`, `Performance`, `ThermalLite`, `Others`, `Debugger`, `power.W`, `power.M`) and SSRM XML parsing (`settings.g.b` / `SSRM Warning` dialog) cleanly stripped for Snapdragon 800 (`hlte`).
   - Kept `"Power"` (`BarTender` SQLite DB + `SmartManagerProvider`), `"Anomaly"`, `"MARs"` (Sleeping apps / App power management), and the `"sdhms"` Binder service active, and safely stubbed the 10 non-null-checked Thermal/Performance/Others binder methods.
   - Restored untouched stock `SmartManager_v5.apk` (reverted the earlier `0L` Screen-on Time crash workaround), restoring real **Screen on time**, hourly & 7-day battery graphs, per-app battery drain stats, and **Sleeping apps** in **Settings → Device care → Battery**.
+- **Stuck Blue Notification LED Fix (`hlte_lights.c` / `lights.MSM8974.so`):**
+  - Fixed a bug where turning off a blue notification caused Samsung `LightsService` (`mSvcLedState == 0`) to call the HAL with `flashMode = LIGHT_FLASH_NONE (0)` while retaining the stale previous `mSvcLedColor` (`0xFF0000FF`), which previously fell through to solid `led_b = 255`.
+  - `apply_svc_led_locked()` now treats `LIGHT_FLASH_NONE (0)` as an unconditional LED off, and `turn_off_led_locked()` clears both `led_pattern` (`0`) and `led_blink` (`0x00000000 0 0`).
+- **Default Lock Screen Wallpaper & Gallery Folder (`SystemUI.apk` + `s5port_wallpapers.sh`):**
+  - Replaced the leftover Galaxy S5 geometric blue crystal default lock screen wallpapers (`keyguard_default_wallpaper*.webp` and thumbnails) inside `SystemUI.apk` with the classic stock **Galaxy Note 3 Oil Painting** wallpaper so both Lock Screen and Home Screen match stock Note 3 out of the box.
+  - Renamed the preloaded Gallery wallpaper album from Polish `Tapety S5` to `Note 3 Wallpapers`.
 
 ## Stable 1.1 (2026-12-13)
 

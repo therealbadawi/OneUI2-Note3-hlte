@@ -22,8 +22,8 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 - **XDA Forums Thread:** [One UI 2.0 for Samsung Galaxy Note 3 LTE (`hlte` / `SM-N9005`)](https://xdaforums.com/t/rom-10-one-ui-2-0-hlte-sm-n9005-one-ui-2-0-stable-1-1-for-samsung-galaxy-note-3-lte.4812634/)
 
 **Checksums (`OneUI2-Note3-hlte-Stable-1.2.zip`):**
-- **MD5:** `15fc9c9b752cdb4a3949bf6c37fabc50`
-- **SHA-256:** `d2c759da00a8d5b3a15efa2d1f8bbd837edf11fd5f014cccbe49d5237860e8a5`
+- **MD5:** `eabca5ed9cfef7b3b142b76d3330f9ee`
+- **SHA-256:** `53c806279e2eeb44675ee33c97d80c132141549547128de5a0ac524cc0e26780`
 
 ---
 
