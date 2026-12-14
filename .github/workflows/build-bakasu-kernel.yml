@@ -79,25 +79,33 @@ jobs:
       - name: Verify embedded BakaSU symbols in zImage
         run: |
           python3 - <<'PY'
-          import lzma
           import re
           from pathlib import Path
 
+          image = Path("build/kernel/out/arch/arm/boot/Image").read_bytes()
           zimage = Path("build/kernel/out/arch/arm/boot/zImage").read_bytes()
-          xz_idx = zimage.find(b"\xfd7zXZ\x00")
-          if xz_idx == -1:
-              raise SystemExit("Could not locate XZ stream inside zImage")
-          dec = lzma.LZMADecompressor()
-          decompressed = dec.decompress(zimage[xz_idx:])
-          if not dec.eof:
-              raise SystemExit("Incomplete XZ payload inside zImage")
-          print(f"Decompressed XZ payload from zImage: {len(decompressed)} bytes")
+          piggy = Path("build/kernel/out/arch/arm/boot/compressed/piggy.xzkern").read_bytes()
+          sysmap = Path("build/kernel/out/System.map").read_text(encoding="utf-8")
+
+          print(f"Image={len(image)} bytes, piggy.xzkern={len(piggy)} bytes, zImage={len(zimage)} bytes")
+          if piggy not in zimage:
+              raise SystemExit("piggy.xzkern payload not found inside zImage")
 
           for needle in (b"/data/adb/ksud", b"BakaSU"):
-              if needle not in decompressed:
+              if needle not in image:
                   raise SystemExit(f"Missing expected marker {needle!r} in kernel Image")
 
-          m = re.search(rb"Linux version 3\.4\.[^\x00]+", decompressed)
+          for sym in (
+              "ksu_handle_execve_common",
+              "ksu_handle_post_execve_common",
+              "ksu_handle_stat",
+              "ksu_handle_faccessat",
+              "ksu_handle_sys_reboot",
+          ):
+              if sym not in sysmap:
+                  raise SystemExit(f"Missing expected symbol {sym!r} in System.map")
+
+          m = re.search(rb"Linux version 3\.4\.[^\x00]+", image)
           if m:
               print("Kernel banner:", m.group(0).decode("utf-8", errors="replace"))
           PY
