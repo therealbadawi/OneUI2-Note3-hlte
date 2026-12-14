@@ -30,6 +30,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             bc bison flex libssl-dev libelf-dev make gcc lld \
+            qemu-user-static \
             python-is-python3 zip unzip curl ca-certificates git ccache
 
       - name: Clone kernel source, GCC 4.9 toolchain, BakaSU, and AnyKernel3
@@ -110,6 +111,80 @@ jobs:
               print("Kernel banner:", m.group(0).decode("utf-8", errors="replace"))
           PY
 
+      - name: Build and self-test ARM32 repack_qcdt_boot helper
+        run: |
+          ARM_GCC="$GITHUB_WORKSPACE/build/gcc/bin/arm-linux-androideabi-gcc"
+          OUT_BIN="build/AnyKernel3/tools/repack_qcdt_boot"
+          "$ARM_GCC" -march=armv7-a -marm -O2 -ffreestanding -nostdlib -static \
+            -Wl,--build-id=none -Wall -Wextra -Werror \
+            anykernel/tools_src/repack_qcdt_boot.c -o "$OUT_BIN"
+          chmod 755 "$OUT_BIN"
+          file "$OUT_BIN"
+
+          QEMU_ARM="$(command -v qemu-arm-static || command -v qemu-arm)"
+          test -n "$QEMU_ARM"
+          export QEMU_ARM OUT_BIN
+
+          python3 - <<'PY'
+          import hashlib, os, struct, subprocess, tempfile
+          from pathlib import Path
+
+          qemu = os.environ["QEMU_ARM"]
+          tool = os.environ["OUT_BIN"]
+          zimg = Path("build/kernel/out/arch/arm/boot/zImage").read_bytes()
+
+          with tempfile.TemporaryDirectory() as tmp:
+              ps = 2048
+              def pad(b):
+                  return b + b"\x00" * ((ps - len(b) % ps) % ps)
+
+              old_k = bytearray(8192)
+              struct.pack_into("<I", old_k, 0x24, 0x016F2818)
+              rd = b"RAMDISK_DATA" * 100
+              dt = b"QCDT" + b"\x01\x00\x00\x00\x01\x00\x00\x00" + b"\x55" * 4084
+
+              hdr = bytearray(ps)
+              hdr[:8] = b"ANDROID!"
+              struct.pack_into("<10I", hdr, 8, len(old_k), 0x8000, len(rd), 0x2900000, 0, 0xf00000, 0x2700000, ps, len(dt), 0x14000146)
+              cmd = b"console=null androidboot.selinux=permissive"
+              hdr[64:64+len(cmd)] = cmd
+              h = hashlib.sha1()
+              h.update(old_k); h.update(struct.pack("<I", len(old_k)))
+              h.update(rd); h.update(struct.pack("<I", len(rd)))
+              h.update(struct.pack("<I", 0))
+              h.update(dt); h.update(struct.pack("<I", len(dt)))
+              hdr[576:596] = h.digest()
+
+              boot_in = Path(tmp) / "boot_part.img"
+              boot_out = Path(tmp) / "boot_out.img"
+              zimg_p = Path(tmp) / "zImage"
+              zimg_p.write_bytes(zimg)
+              orig_img = bytes(hdr) + pad(bytes(old_k)) + pad(rd) + pad(dt) + b"SEANDROIDENFORCE"
+              boot_in.write_bytes(orig_img + b"\xAA" * (12 * 1024 * 1024 - len(orig_img)))
+
+              res = subprocess.run([qemu, tool, str(boot_in), str(zimg_p), str(boot_out)], check=True, capture_output=True, text=True)
+              print(res.stderr.strip())
+              nb = boot_out.read_bytes()
+              assert nb[:8] == b"ANDROID!"
+              ksz, _, rsz, _, ssz, _, _, rps, dtsz, osv = struct.unpack_from("<10I", nb, 8)
+              assert ksz == len(zimg) and rsz == len(rd) and ssz == 0 and rps == ps and dtsz == len(dt) and osv == 0x14000146
+              k_off = ps
+              r_off = k_off + len(pad(zimg))
+              dt_off = r_off + len(pad(rd))
+              end_off = dt_off + len(pad(dt))
+              assert nb[k_off:k_off+ksz] == zimg
+              assert nb[r_off:r_off+rsz] == rd
+              assert nb[dt_off:dt_off+dtsz] == dt
+              assert nb[end_off:] == b"SEANDROIDENFORCE"
+              h2 = hashlib.sha1()
+              h2.update(zimg); h2.update(struct.pack("<I", ksz))
+              h2.update(rd); h2.update(struct.pack("<I", rsz))
+              h2.update(struct.pack("<I", 0))
+              h2.update(dt); h2.update(struct.pack("<I", dtsz))
+              assert nb[576:608] == h2.digest() + b"\x00" * 12
+              print("qemu-arm repack_qcdt_boot verification PASSED!")
+          PY
+
       - name: Package AnyKernel3 flashable ZIP
         run: |
           cp anykernel/anykernel.sh build/AnyKernel3/anykernel.sh
@@ -175,7 +250,7 @@ jobs:
               f"(`{ksu_commit}`) manual hooks (`CONFIG_KSU_MANUAL_HOOK=y`, `CONFIG_KSU_MULTI_MANAGER_SUPPORT=y`).\n\n"
               "### How to Install\n"
               "1. Flash `OneUI2-Note3-hlte-BakaSU-Kernel.zip` in **TWRP** over **Stable 1.2** "
-              "(AnyKernel3 replaces only `zImage`, preserving the One UI 2.0 Two-Stage Init ramdisk and permissive kernel cmdline).\n"
+              "(replaces only `zImage` via `repack_qcdt_boot`, preserving the One UI 2.0 Two-Stage Init ramdisk, `QCDT` device tree, `os_version`, permissive cmdline, and `SEANDROIDENFORCE` footer with MD5 read-back verification).\n"
               "2. Install the **ReSukiSU** manager APK (`armeabi-v7a`) from "
               "[Baka-SU/BakaSU Releases](https://github.com/Baka-SU/BakaSU/releases).\n"
               "3. *(Important for Linux 3.4 modules)* Install a **Magic Mount** metamodule "

@@ -115,7 +115,9 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 │   └── build-bakasu-kernel.yml                # GitHub Actions CI for optional BakaSU hlte kernel
 ├── anykernel/
 │   ├── README.md
-│   └── anykernel.sh                           # AnyKernel3 zImage-only flasher config for hlte
+│   ├── anykernel.sh                           # AnyKernel3 zImage-only flasher config for hlte
+│   └── tools_src/
+│       └── repack_qcdt_boot.c               # Freestanding ARM32 QCDT boot image zImage swapper
 ├── native/                                    # Custom ARM32 C HALs & daemons for hlte
 │   ├── README.md
 │   ├── hlte_lights.c                          # PM8941 QPNP RGB Notification & Charging LED HAL
