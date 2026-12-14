@@ -149,6 +149,52 @@ int ksu_handle_post_execveat(int *fd, struct filename **filename_ptr, void *argv
     )
 
 
+def patch_kernel_compat_h(kernel_root: str) -> None:
+    """Backport kmemdup_nul (added in Linux 4.15) for selinux_hide on Linux 3.4."""
+    compat_h = os.path.join(kernel_root, "KernelSU", "kernel", "compat", "kernel_compat.h")
+    old = """#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 18, 0) && !defined(KSU_COMPAT_HAS_AUDIT_CONTEXT)
+static inline struct audit_context *audit_context(void)
+{
+    return current->audit_context;
+}
+#endif
+
+#endif"""
+    new = """#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 18, 0) && !defined(KSU_COMPAT_HAS_AUDIT_CONTEXT)
+static inline struct audit_context *audit_context(void)
+{
+    return current->audit_context;
+}
+#endif
+
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 15, 0)
+#include <linux/slab.h>
+static inline char *kmemdup_nul(const char *s, size_t len, gfp_t gfp)
+{
+    char *buf;
+
+    if (!s)
+        return NULL;
+
+    buf = kmalloc(len + 1, gfp);
+    if (buf) {
+        memcpy(buf, s, len);
+        buf[len] = '\\0';
+    }
+    return buf;
+}
+#endif
+
+#endif"""
+    replace_exact(
+        compat_h,
+        old,
+        new,
+        "kernel_compat.h kmemdup_nul backport",
+        optional_if_present="kmemdup_nul(",
+    )
+
+
 def patch_stat_c(kernel_root: str) -> None:
     stat_c = os.path.join(kernel_root, "fs", "stat.c")
 
@@ -457,6 +503,7 @@ def main() -> int:
     wire_drivers(kernel_root)
     patch_preinit_runner_mk(kernel_root)
     patch_sucompat_c(kernel_root)
+    patch_kernel_compat_h(kernel_root)
     patch_stat_c(kernel_root)
     patch_open_c(kernel_root)
     patch_sys_c(kernel_root)
