@@ -115,7 +115,7 @@ jobs:
         run: |
           ARM_GCC="$GITHUB_WORKSPACE/build/gcc/bin/arm-linux-androideabi-gcc"
           OUT_BIN="build/AnyKernel3/tools/repack_qcdt_boot"
-          "$ARM_GCC" -march=armv7-a -marm -O2 -ffreestanding -nostdlib -static \
+          "$ARM_GCC" -std=gnu99 -march=armv7-a -marm -O2 -ffreestanding -nostdlib -static \
             -Wl,--build-id=none -Wall -Wextra -Werror \
             anykernel/tools_src/repack_qcdt_boot.c -o "$OUT_BIN"
           chmod 755 "$OUT_BIN"

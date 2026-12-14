@@ -97,7 +97,7 @@ static int sys_close(int fd) {
     return (int)arm_syscall3(6 /* __NR_close */, (long)fd, 0, 0);
 }
 
-static int c_main(int argc, char **argv);
+int c_main(int argc, char **argv) __attribute__((used));
 
 __attribute__((naked, noreturn, used)) void _start(void) {
     __asm__ volatile(
@@ -425,7 +425,7 @@ static int copy_padded_section(int in_fd, uint64_t in_off, uint32_t size, int ou
     return 0;
 }
 
-static int c_main(int argc, char **argv) {
+int __attribute__((used)) c_main(int argc, char **argv) {
     int fd_orig = -1;
     int fd_kern = -1;
     int fd_out = -1;
