@@ -103,6 +103,11 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 ```text
 ├── README.md                                  # Project overview, download & installation guide
 ├── CHANGELOG.md                               # Full changelog from Beta series to Stable 1.2
+├── .github/workflows/
+│   └── build-bakasu-kernel.yml                # GitHub Actions CI for optional BakaSU hlte kernel
+├── anykernel/
+│   ├── README.md
+│   └── anykernel.sh                           # AnyKernel3 zImage-only flasher config for hlte
 ├── native/                                    # Custom ARM32 C HALs & daemons for hlte
 │   ├── README.md
 │   ├── hlte_lights.c                          # PM8941 QPNP RGB Notification & Charging LED HAL
@@ -115,7 +120,8 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 │       └── build_note3_buttons_apk.py         # Reproducible APK + 106-locale builder & DEX verifier
 └── scripts/
     ├── README.md
-    └── build_hlte_oneui2.py                   # Reproducible ext4 image patcher & flashable zip builder
+    ├── build_hlte_oneui2.py                   # Reproducible ext4 image patcher & flashable zip builder
+    └── patch_hlte_bakasu.py                   # BakaSU (ReSukiSU) manual-hook kernel patcher
 ```
 
 ---

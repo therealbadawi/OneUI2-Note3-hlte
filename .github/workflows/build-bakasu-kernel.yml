@@ -1,0 +1,189 @@
+name: Build BakaSU (ReSukiSU) Kernel for hlte
+
+on:
+  workflow_dispatch:
+    inputs:
+      bakasu_ref:
+        description: "Baka-SU/BakaSU branch or tag"
+        required: false
+        default: "main"
+        type: string
+      publish_release:
+        description: "Publish/update GitHub Release (bakasu-kernel)"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-kernel:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison flex libssl-dev libelf-dev make gcc lld \
+            python-is-python3 zip unzip curl ca-certificates git ccache
+
+      - name: Clone kernel source, GCC 4.9 toolchain, BakaSU, and AnyKernel3
+        env:
+          BAKASU_REF: ${{ inputs.bakasu_ref || 'main' }}
+        run: |
+          mkdir -p build out
+          git clone --depth=1 -b lineage-17.1 \
+            https://github.com/LineageOS/android_kernel_samsung_msm8974.git build/kernel
+          git clone --depth=1 -b lineage-17.1 \
+            https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9.git build/gcc
+          git clone -b "$BAKASU_REF" \
+            https://github.com/Baka-SU/BakaSU.git build/kernel/KernelSU
+          git clone --depth=1 \
+            https://github.com/osm0sis/AnyKernel3.git build/AnyKernel3
+
+      - name: Patch msm8974 kernel with BakaSU manual hooks
+        run: |
+          python3 "$GITHUB_WORKSPACE/scripts/patch_hlte_bakasu.py" build/kernel
+          if [ -n "$(git -C build/kernel/KernelSU status --porcelain)" ]; then
+            git -C build/kernel/KernelSU -c user.name="GitHub Actions" -c user.email="actions@users.noreply.github.com" \
+              commit -am "ci: enable ld.lld fallback in preinit_runner"
+          fi
+
+      - name: Configure and compile hlte zImage
+        run: |
+          export PATH="$GITHUB_WORKSPACE/build/gcc/bin:$PATH"
+          export CROSS_COMPILE="arm-linux-androideabi-"
+          export ARCH="arm"
+          export SUBARCH="arm"
+
+          make -C build/kernel O=out ARCH=arm HOSTCFLAGS="-fcommon -O2" \
+            lineage_hlte_bcm2079x_defconfig
+
+          echo "=== KernelSU Config ==="
+          grep -E "CONFIG_KSU|CONFIG_KALLSYMS" build/kernel/out/.config
+
+          make -C build/kernel O=out ARCH=arm HOSTCFLAGS="-fcommon -O2" \
+            CROSS_COMPILE="$CROSS_COMPILE" CC="${CROSS_COMPILE}gcc" \
+            -j"$(nproc)" zImage
+
+          test -s build/kernel/out/arch/arm/boot/zImage
+          ls -lh build/kernel/out/arch/arm/boot/zImage
+
+      - name: Verify embedded BakaSU symbols in zImage
+        run: |
+          python3 - <<'PY'
+          import gzip
+          import re
+          import sys
+
+          data = open("build/kernel/out/arch/arm/boot/zImage", "rb").read()
+          idx = data.find(b"\x1f\x8b\x08")
+          if idx == -1:
+              raise SystemExit("Could not locate gzip stream inside zImage")
+          decompressed = gzip.decompress(data[idx:])
+          print(f"Decompressed Image size: {len(decompressed)} bytes")
+
+          for needle in (b"/data/adb/ksud", b"BakaSU"):
+              if needle not in decompressed:
+                  raise SystemExit(f"Missing expected marker {needle!r} in kernel Image")
+
+          m = re.search(rb"Linux version 3\.4\.[^\x00]+", decompressed)
+          if m:
+              print("Kernel banner:", m.group(0).decode("utf-8", errors="replace"))
+          PY
+
+      - name: Package AnyKernel3 flashable ZIP
+        run: |
+          cp anykernel/anykernel.sh build/AnyKernel3/anykernel.sh
+          cp build/kernel/out/arch/arm/boot/zImage build/AnyKernel3/zImage
+
+          cat <<'EOF' > build/AnyKernel3/banner
+          =============================================
+            One UI 2.0 (Note 3 hlte) - BakaSU Kernel
+            Manual-Hook 3.4.113 | Compatible: ReSukiSU
+          =============================================
+          EOF
+
+          KERNEL_REL="$(cat build/kernel/out/include/config/kernel.release)"
+          KSU_COMMIT="$(git -C build/kernel/KernelSU rev-parse --short HEAD)"
+          {
+            echo "Kernel: $KERNEL_REL"
+            echo "BakaSU: $KSU_COMMIT"
+          } > build/AnyKernel3/version
+
+          (
+            cd build/AnyKernel3
+            zip -r9 "$GITHUB_WORKSPACE/out/OneUI2-Note3-hlte-BakaSU-Kernel.zip" . \
+              -x ".git/*" ".github/*" ".gitignore" ".gitmodules" "README.md" "LICENSE"
+          )
+
+          unzip -t out/OneUI2-Note3-hlte-BakaSU-Kernel.zip
+          ls -lh out/OneUI2-Note3-hlte-BakaSU-Kernel.zip
+          md5sum out/OneUI2-Note3-hlte-BakaSU-Kernel.zip | tee out/checksums.txt
+          sha256sum out/OneUI2-Note3-hlte-BakaSU-Kernel.zip | tee -a out/checksums.txt
+
+      - name: Upload kernel ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OneUI2-Note3-hlte-BakaSU-Kernel
+          path: |
+            out/OneUI2-Note3-hlte-BakaSU-Kernel.zip
+            out/checksums.txt
+          retention-days: 90
+
+      - name: Publish GitHub Release (bakasu-kernel)
+        if: inputs.publish_release != false
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          KERNEL_REL="$(cat build/kernel/out/include/config/kernel.release)"
+          KSU_COMMIT="$(git -C build/kernel/KernelSU rev-parse --short HEAD)"
+          export KERNEL_REL KSU_COMMIT
+
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          kernel_rel = os.environ["KERNEL_REL"]
+          ksu_commit = os.environ["KSU_COMMIT"]
+          checksums = Path("out/checksums.txt").read_text(encoding="utf-8").strip()
+
+          notes = (
+              "Optional **BakaSU (ReSukiSU) manual-hook kernel** for **One UI 2.0 Note 3 (`hlte` / `SM-N9005`)**.\n\n"
+              "Built via GitHub Actions from "
+              "[LineageOS/android_kernel_samsung_msm8974](https://github.com/LineageOS/android_kernel_samsung_msm8974) "
+              f"(`lineage-17.1`, `{kernel_rel}`) with "
+              "[Baka-SU/BakaSU](https://github.com/Baka-SU/BakaSU) "
+              f"(`{ksu_commit}`) manual hooks (`CONFIG_KSU_MANUAL_HOOK=y`, `CONFIG_KSU_MULTI_MANAGER_SUPPORT=y`).\n\n"
+              "### How to Install\n"
+              "1. Flash `OneUI2-Note3-hlte-BakaSU-Kernel.zip` in **TWRP** over **Stable 1.2** "
+              "(AnyKernel3 replaces only `zImage`, preserving the One UI 2.0 Two-Stage Init ramdisk and permissive kernel cmdline).\n"
+              "2. Install the **ReSukiSU** manager APK (`armeabi-v7a`) from "
+              "[Baka-SU/BakaSU Releases](https://github.com/Baka-SU/BakaSU/releases).\n"
+              "3. *(Important for Linux 3.4 modules)* Install a **Magic Mount** metamodule "
+              "(since Linux 3.4 does not include kernel `overlayfs`).\n\n"
+              "### Checksums\n"
+              "```\n"
+              f"{checksums}\n"
+              "```\n"
+          )
+          Path("out/release_notes.md").write_text(notes, encoding="utf-8")
+          PY
+
+          if gh release view bakasu-kernel >/dev/null 2>&1; then
+            gh release edit bakasu-kernel \
+              --title "Optional BakaSU (ReSukiSU) Kernel for hlte" \
+              --notes-file out/release_notes.md
+          else
+            gh release create bakasu-kernel \
+              --target "$GITHUB_SHA" \
+              --title "Optional BakaSU (ReSukiSU) Kernel for hlte" \
+              --notes-file out/release_notes.md
+          fi
+
+          gh release upload bakasu-kernel out/OneUI2-Note3-hlte-BakaSU-Kernel.zip --clobber
