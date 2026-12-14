@@ -28,6 +28,14 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 - **MD5:** `a8d313586732180714e56c02a5c200c9`
 - **SHA-256:** `1dc02460d2923590f98fb6b8e57085aa6b433bea756768c59ab057a1cce2a826`
 
+### Optional Root Add-on — BakaSU (`ReSukiSU`) Kernel
+
+- **Kernel ZIP (`8.09 MiB`):** [OneUI2-Note3-hlte-BakaSU-Kernel.zip](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/download/bakasu-kernel/OneUI2-Note3-hlte-BakaSU-Kernel.zip) ([Release `bakasu-kernel`](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/bakasu-kernel))
+  - **MD5:** `31cd78b9cb32e73b4bd4f1925e3b9b89`
+  - **SHA-256:** `c9bf8439c310a07178c1b943e5e2f2497a34168e7b0e123ee2543c76fc2923b3`
+- Built via GitHub Actions from `LineageOS/android_kernel_samsung_msm8974` (`lineage-17.1`, `3.4.113`) with [Baka-SU/BakaSU](https://github.com/Baka-SU/BakaSU) (`3583f6a4`) manual hooks (`CONFIG_KSU_MANUAL_HOOK=y`, `CONFIG_KSU_MULTI_MANAGER_SUPPORT=y`).
+- **Install:** Flash in TWRP over Stable 1.2 (AnyKernel3 replaces only `zImage`, keeping the Two-Stage Init ramdisk intact), then install the `ReSukiSU` (`armeabi-v7a`) manager APK from [Baka-SU/BakaSU Releases](https://github.com/Baka-SU/BakaSU/releases). *(For modules on Linux 3.4, install a Magic Mount metamodule in ReSukiSU since kernel `overlayfs` is absent.)*
+
 ---
 
 ## Highlights & Features
