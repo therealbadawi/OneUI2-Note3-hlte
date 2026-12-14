@@ -2,13 +2,23 @@
 
 All notable changes for **One UI 2.0 (Android 10) for Samsung Galaxy Note 3 (`SM-N9005` / `hlte`)**.
 
-## Stable 1.2 (2026-12-13)
+## Stable 1.2 (2026-12-14)
 
 ### Fixes & Improvements
 - **Device Care Battery Usage, Screen-on Time & Sleeping Apps (`SDHMS` + `SmartManager_v5`):**
   - Restored Samsung's pure-Java `SamsungDeviceHealthManagerService.apk` (`SDHMS`) from stock J4 to `/system/priv-app/SamsungDeviceHealthManagerService/` with Exynos 7570 thermal/SIOP/DVFS modules (`Thermal`, `Performance`, `ThermalLite`, `Others`, `Debugger`, `power.W`, `power.M`) and SSRM XML parsing (`settings.g.b` / `SSRM Warning` dialog) cleanly stripped for Snapdragon 800 (`hlte`).
-  - Kept `"Power"` (`BarTender` SQLite DB + `SmartManagerProvider`), `"Anomaly"`, `"MARs"` (Sleeping apps / App power management), and the `"sdhms"` Binder service active, and safely stubbed the 10 non-null-checked Thermal/Performance/Others binder methods.
+  - Kept `"Power"` (`BarTender` SQLite DB + `SmartManagerProvider`), `"Anomaly"`, `"MARs"` (Sleeping apps / App power management), and the `"sdhms"` Binder service active, and safely stubbed the non-null-checked Thermal/Performance/Others binder methods (`c.sendCommand` + 10 typed getters/locks).
   - Restored untouched stock `SmartManager_v5.apk` (reverted the earlier `0L` Screen-on Time crash workaround), restoring real **Screen on time**, hourly & 7-day battery graphs, per-app battery drain stats, and **Sleeping apps** in **Settings → Device care → Battery**.
+- **Cooler Thermal Control, Governor & Storage I/O Tuning (`thermal-engine-8974.conf` + `hlte-tweaks.rc` + `s5port_dexopt.sh`):**
+  - Replaced monitor-only `thermal-engine-8974.conf` with dynamic Snapdragon `SS` frequency throttling (`68 °C` CPU / `70 °C` POPMEM / `75 °C` GPU set points, `override 15000`) while keeping `115 °C` emergency shutdown monitors.
+  - Tuned MSM8974 `interactive` governor (`go_hispeed_load 95`, `hispeed_freq 1036800`, `target_loads "85 1036800:88 1190400:90 1497600:94 1728000:96 1958400:98"`, `above_hispeed_delay "20000 1190400:60000 1728000:74000 1958400:82000 2265600:120000"`, `min_sample_time 40000`, `timer_rate 40000`, `timer_slack 80000`, `io_is_busy 0`) and `cpu_boost` (`boost_ms 0`, `sync_threshold 1190400`, `input_boost_freq 1190400`, `input_boost_ms 30`).
+  - Tuned eMMC & microSD storage queues (`mmcblk0` `read_ahead_kb=512`, `mmcblk1` `read_ahead_kb=1024`, `add_random=0`, `iostats=0`) and added a 3-second thermal breather between packages in first-boot `s5port_dexopt.sh`.
+- **Fast APK Sideloading (`build.prop` + `etc/prop.default`):**
+  - Switched `pm.dexopt.install` from `speed` to `quicken` in both `/system/build.prop` and `/system/etc/prop.default`, and limited `dalvik.vm.dex2oat-threads` / `dalvik.vm.image-dex2oat-threads` to `2` so third-party APK installations finish quickly without stalling near the end or overheating.
+- **Background Loop & CPU Wakeup Fixes (`EpdgService` + `cscfeature.xml` + `services.jar`):**
+  - Removed unused `/system/priv-app/EpdgService` (stopped 4-second ePDG service reconnect loops on `hlte`).
+  - Added a valid non-empty `/system/csc/cscfeature.xml` stub so `SemCscFeature` no longer re-parses the 44k-line OMC configuration on every feature lookup.
+  - Patched `SatsService$AtCmdHandler.run()` (`classes.dex` @ `0x2f46b4`) and `com.android.server.sdp.util.DaemonConnector.run()` (`classes2.dex` @ `0x3f1744`) inside `services.jar` to return cleanly instead of continuously polling missing sockets.
 - **Stuck Blue Notification LED Fix (`hlte_lights.c` / `lights.MSM8974.so`):**
   - Fixed a bug where turning off a blue notification caused Samsung `LightsService` (`mSvcLedState == 0`) to call the HAL with `flashMode = LIGHT_FLASH_NONE (0)` while retaining the stale previous `mSvcLedColor` (`0xFF0000FF`), which previously fell through to solid `led_b = 255`.
   - `apply_svc_led_locked()` now treats `LIGHT_FLASH_NONE (0)` as an unconditional LED off, and `turn_off_led_locked()` clears both `led_pattern` (`0`) and `led_blink` (`0x00000000 0 0`).
@@ -21,11 +31,8 @@ All notable changes for **One UI 2.0 (Android 10) for Samsung Galaxy Note 3 (`SM
   - Fixed `SIGILL (ILL_ILLOPC)` crash in `EglProgramManagerImpl::loadEffectShader()` (`0x1f50e`) by patching all 58 ARMv8-only instructions in `/system/lib/libsecimaging.camera.samsung.so` (`5× ldab`, `36× vsel*`, `9× vcvta`, `3× vrinta`, `2× vmaxnm`, `2× vcvtp`, `1× vcvtm`) into pure ARMv7-A VFPv4 (14 in-place + 44 `b.w` stubs in `PT_LOAD[2]` cave `0x36560..0x36fff`).
 - **Quick Settings Flashlight Brightness Levels 1–5 & Clean Turn-Off (`libcameraservice.so`):**
   - Patched both `CameraHardwareInterfaceFlashControl::setTorchMode(String8, bool, int)` (`0x97a90` → `0x104d50`) and 2-arg turn-off (`0x97904` → `0x104d96`) to drive Note 3's MAX77803 hardware torch current (`/sys/class/leds/torch-sec1/brightness`, `max_brightness=15`) across levels `{1, 3, 6, 10, 15}` without flicker and cleanly write `0` before & after `disconnectCameraDevice()` on turn-off.
-- **Cooler Thermal & Governor Tuning (`hlte-tweaks.rc` + `s5port_dexopt.sh`):**
-  - Tuned MSM8974 `interactive` governor (`go_hispeed_load 90`, `hispeed_freq 1190400`, `above_hispeed_delay "20000 1400000:40000 1700000:20000"`, `min_sample_time 40000`, `timer_rate 30000`) and reduced `input_boost_ms` from `120` → `40` for lower everyday temperatures and battery drain.
-  - Added a 3-second thermal breather between packages in first-boot `s5port_dexopt.sh` AOT compilation.
 - **Dialer Secret Codes Restored (`*#06#`, `*#0*#`, `*#1234#`, `*#0011#`, `*#0228#`, `*#232338#`, `*#232339#`):**
-  - Restored Samsung's `DRParser`, `DeviceKeystring`, `HwModuleTest`, `FactoryCameraFB`, `serviceModeApp_FB`, `ModemServiceMode`, and `WlanTest` so IMEI, Hardware Diagnostics, ServiceMode, and WLAN Test codes work out of the box.
+  - Installed `/system/etc/sm-n9005_keystrings.dat` alongside Samsung's `DRParser`, `DeviceKeystring`, `HwModuleTest`, `FactoryCameraFB`, `serviceModeApp_FB`, `ModemServiceMode`, and `WlanTest` so IMEI, Hardware Diagnostics, ServiceMode, and WLAN Test codes work out of the box.
 - **Wi-Fi No-SIM Default Country Code (`build.prop`):**
   - Added `ro.csc.countryiso_code=GB` so `WifiCountryCode` always initializes with a valid 2.4 GHz (channels 1–13) & 5 GHz regulatory domain even when no SIM card is inserted.
 

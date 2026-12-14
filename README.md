@@ -24,9 +24,9 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 
 - **XDA Forums Thread:** [One UI 2.0 for Samsung Galaxy Note 3 LTE (`hlte` / `SM-N9005`)](https://xdaforums.com/t/rom-10-one-ui-2-0-hlte-sm-n9005-one-ui-2-0-stable-1-1-for-samsung-galaxy-note-3-lte.4812634/)
 
-**Checksums (`OneUI2-Note3-hlte-Stable-1.2.zip`, `1164.78 MiB`):**
-- **MD5:** `bf43020753133b22560f4ddea187fae7`
-- **SHA-256:** `c1953d004e8168ba34ae180f916ae4bfdf178913407cc0c5bce9c615c2722e79`
+**Checksums (`OneUI2-Note3-hlte-Stable-1.2.zip`, `1164.43 MiB`):**
+- **MD5:** `a8d313586732180714e56c02a5c200c9`
+- **SHA-256:** `1dc02460d2923590f98fb6b8e57085aa6b433bea756768c59ab057a1cce2a826`
 
 ---
 
@@ -37,7 +37,7 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
   - **Lockscreen PIN / Pattern / Password** working cleanly across reboots via pure software Keymaster 3.0 (`security_level=SOFTWARE`, legacy `keystore.msm8974.so` Keymaster 0.3 removed)
   - Wi-Fi stays connected with screen off, real hardware Wi-Fi MAC address in **About phone → Status**, faster Wi-Fi/Bluetooth toggle response, and default `GB` (channels 1–13 & 5 GHz) regulatory domain when no SIM card is inserted
   - Persistent date & time across reboots via native Qualcomm `hlte_timekeep` (`libtime_genoff.so` + RTC offset backup)
-  - Dialer secret codes (`*#06#`, `*#0*#`, `*#1234#`, `*#0011#`, `*#0228#`, `*#232338#`, `*#232339#`) working out of the box
+  - Dialer secret codes (`*#06#`, `*#0*#`, `*#1234#`, `*#0011#`, `*#0228#`, `*#232338#`, `*#232339#`) working out of the box (`/system/etc/sm-n9005_keystrings.dat`)
 - **Camera (13MP Sony IMX135), Photo Editor & Flashlight**
   - Full 13MP photo & video capture, working tap-to-focus, smooth zoom, exposure compensation, clean video audio, fixed live **Effects / Filters** previews on Adreno 330, and fixed **"Server error"** crash when switching to front camera after using color effects/filters (`libseccameracore.so`)
   - **Gallery Photo Editor (`PhotoEditor_Q2_Lite`)** working without crashes — patched all 58 ARMv8-only instructions in `libsecimaging.camera.samsung.so` (`ldab`, `vsel*`, `vmaxnm`, `vcvta`/`vcvtp`/`vcvtm`, `vrinta`) to pure ARMv7-A VFPv4
@@ -53,10 +53,10 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
     - Quick launch Camera (`Off`, `Double press · Home button`, `Double press · Power button`)
     - Answer call with Home button, End call with Power button, Prevent ringing (`Power + Vol Up`), and Touch interactions vibration
 - **Device Care, Battery Usage, Thermals & Polish**
-  - Full **Device Care → Battery usage** working with real **Screen on time**, hourly & 7-day graphs, per-app battery drain stats, and **Sleeping apps (MARs)** via a custom Power-only Snapdragon-safe `SamsungDeviceHealthManagerService` (`SDHMS`) + untouched stock `SmartManager_v5` (zero Exynos thermal/DVFS throttling, zero SSRM warnings)
+  - Full **Device Care → Battery usage** working with real **Screen on time**, hourly & 7-day graphs, per-app battery drain stats, and **Sleeping apps (MARs)** via a custom Power-only Snapdragon-safe `SamsungDeviceHealthManagerService` (`SDHMS`, including `sendCommand` null-safety) + untouched stock `SmartManager_v5` (zero Exynos thermal/DVFS throttling, zero SSRM warnings)
   - **Dual Messenger** restored and unlocked for **all user-installed apps**
   - Unsupported fingerprint setup options cleanly removed
-  - Safe debloat, 1 GB ZRAM swap, cooler MSM8974 interactive governor & touch-boost tuning (`hispeed_freq 1.19 GHz`, `input_boost_ms 40`), and 3s thermal breather in first-boot AOT optimization (`s5port_dexopt.sh`)
+  - **Fast APK sideloading & cooler daily thermals:** dynamic Snapdragon `SS` thermal control (`thermal-engine-8974.conf`: 68 °C CPU / 70 °C POPMEM / 75 °C GPU + 115 °C monitor), tuned MSM8974 `interactive` governor & storage I/O (`go_hispeed_load 95`, `hispeed_freq 1.04 GHz`, `timer_slack 80000`, `cpu_boost` `1.19 GHz` / `30 ms`, eMMC/SD read-ahead & `iostats=0`), `quicken` install dexopt with 2 `dex2oat` threads (prevents APK sideloading hangs & heat spikes), 1 GB ZRAM swap, and idle loop fixes (`EpdgService` removed, non-empty `cscfeature.xml` stub, `SatsService` & SDP `DaemonConnector` early-return patches, plus 3s first-boot AOT breather)
 
 ---
 
@@ -81,7 +81,7 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 
 > [!IMPORTANT]
 > 1. **Install the Nordic `CP` + `BL` first** (see [Prerequisites](#️-prerequisites--nordic-nee-modem-cp--bootloader-bl-required) above).
-> 2. Make a full TWRP backup of your current ROM and EFS before flashing. This ROM is built for **`SM-N9005` (`hlte`)** with a >= 2.3 GiB `/system` partition (image size is `2163 MiB`).
+> 2. Make a full TWRP backup of your current ROM and EFS before flashing. This ROM is built for **`SM-N9005` (`hlte`)** with a >= 2.3 GiB `/system` partition (image size is `2162 MiB`).
 
 ### Clean Flash (Recommended from another ROM)
 1. Flash the **Nordic `CP` + `BL`** with Odin (see Prerequisites).

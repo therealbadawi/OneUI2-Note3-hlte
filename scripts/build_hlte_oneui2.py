@@ -118,6 +118,7 @@ DEBLOAT_PATHS = [
     "/system/priv-app/GoogleFeedback",
     "/system/priv-app/LogWriter",
     "/system/priv-app/PhoneErrService",
+    "/system/priv-app/EpdgService",
     "/system/priv-app/SmartEpdgTestApp",
     "/system/priv-app/IpsGeofence",
     "/system/priv-app/MediaLearningPlatform",
@@ -391,6 +392,98 @@ def build_system_img():
         with open(mp_path, "w", encoding="utf-8") as f:
             f.write(mp)
 
+    # Replace hlte stock monitor-only thermal-engine-8974.conf with smooth SS algorithm throttling:
+    # Smoothly steps CPU (68C) / POPMEM (70C) / GPU (75C) frequencies down instead of abrupt thermal spikes,
+    # while keeping 115C emergency shutdown monitors.
+    thermal_conf_path = os.path.join(STAGE_HLTE_VENDOR, "vendor/etc/thermal-engine-8974.conf")
+    thermal_conf = (
+        "sampling         5000\n\n"
+        "[SS-CPU0]\n"
+        "algo_type        ss\n"
+        "sampling         250\n"
+        "sensor           cpu0\n"
+        "device           cpu\n"
+        "set_point        68000\n"
+        "set_point_clr    58000\n"
+        "override         15000\n\n"
+        "[SS-CPU1]\n"
+        "algo_type        ss\n"
+        "sampling         250\n"
+        "sensor           cpu1\n"
+        "device           cpu\n"
+        "set_point        68000\n"
+        "set_point_clr    58000\n"
+        "override         15000\n\n"
+        "[SS-CPU2]\n"
+        "algo_type        ss\n"
+        "sampling         250\n"
+        "sensor           cpu2\n"
+        "device           cpu\n"
+        "set_point        68000\n"
+        "set_point_clr    58000\n"
+        "override         15000\n\n"
+        "[SS-CPU3]\n"
+        "algo_type        ss\n"
+        "sampling         250\n"
+        "sensor           cpu3\n"
+        "device           cpu\n"
+        "set_point        68000\n"
+        "set_point_clr    58000\n"
+        "override         15000\n\n"
+        "[SS-GPU]\n"
+        "algo_type        ss\n"
+        "sampling         250\n"
+        "sensor           tsens_tz_sensor10\n"
+        "device           gpu\n"
+        "set_point        75000\n"
+        "set_point_clr    55000\n"
+        "override         15000\n\n"
+        "[SS-POPMEM]\n"
+        "algo_type        ss\n"
+        "sampling         250\n"
+        "sensor           pop_mem\n"
+        "device           cpu\n"
+        "set_point        70000\n"
+        "set_point_clr    55000\n"
+        "override         15000\n"
+        "time_constant    16\n\n"
+        "[CPU0_MONITOR]\n"
+        "algo_type        monitor\n"
+        "sensor           cpu0\n"
+        "sampling         65\n"
+        "thresholds       115000\n"
+        "thresholds_clr   110000\n"
+        "actions          shutdown\n"
+        "action_info      0\n\n"
+        "[CPU1_MONITOR]\n"
+        "algo_type        monitor\n"
+        "sensor           cpu1\n"
+        "sampling         65\n"
+        "thresholds       115000\n"
+        "thresholds_clr   110000\n"
+        "actions          shutdown\n"
+        "action_info      0\n\n"
+        "[CPU2_MONITOR]\n"
+        "algo_type        monitor\n"
+        "sensor           cpu2\n"
+        "sampling         65\n"
+        "thresholds       115000\n"
+        "thresholds_clr   110000\n"
+        "actions          shutdown\n"
+        "action_info      0\n\n"
+        "[CPU3_MONITOR]\n"
+        "algo_type        monitor\n"
+        "sensor           cpu3\n"
+        "sampling         65\n"
+        "thresholds       115000\n"
+        "thresholds_clr   110000\n"
+        "actions          shutdown\n"
+        "action_info      0\n"
+    )
+    with open(thermal_conf_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(thermal_conf)
+    print("Applied smooth SS thermal-engine-8974.conf (68C CPU / 70C POPMEM / 75C GPU)", flush=True)
+
     # Fix camera tap-to-focus, AE/AF lock, zoom, and exposure slider:
     # Apply all exact Thumb-2 binary patches S5 Stable 1.0 uses on camera.vendor.msm8974.so:
     #   1. setAutoExposure: mvn.w r0, #21 (-22) -> movs r0, #0; nop (0)
@@ -523,19 +616,27 @@ def build_system_img():
         elif l.startswith("qemu.hw.mainkeys="):
             new_lines.append("qemu.hw.mainkeys=1\n")
             has_sys_mainkeys = True
+        elif l.startswith("dalvik.vm.dex2oat-threads="):
+            new_lines.append("dalvik.vm.dex2oat-threads=2\n")
+        elif l.startswith("dalvik.vm.image-dex2oat-threads="):
+            new_lines.append("dalvik.vm.image-dex2oat-threads=2\n")
+        elif l.startswith("pm.dexopt.install="):
+            new_lines.append("pm.dexopt.install=quicken\n")
         else:
             new_lines.append(l)
     if not has_sys_mainkeys:
         new_lines.append("qemu.hw.mainkeys=1\n")
     # Performance, 3GB RAM multitasking, and UI latency optimizations for Note 3 (MSM8974, 3GB RAM)
+    # Use 2 dex2oat threads + quicken on APK install so sideloading runs cool and completes quickly without hanging
     opt_props = [
         "ro.build.fingerprint=samsung/j4ltejx/j4lte:10/QP1A.190711.020/J400FXXU9CVF1:user/release-keys\n",
         "debug.sf.latch_unsignaled=1\n",
         "debug.hwui.renderer=opengl\n",
         "ro.surface_flinger.vsync_event_phase_offset_ns=2000000\n",
         "ro.surface_flinger.vsync_sf_event_phase_offset_ns=6000000\n",
-        "dalvik.vm.dex2oat-threads=4\n",
-        "dalvik.vm.image-dex2oat-threads=4\n",
+        "dalvik.vm.dex2oat-threads=2\n",
+        "dalvik.vm.image-dex2oat-threads=2\n",
+        "pm.dexopt.install=quicken\n",
         "ro.config.dha_cached_max=16\n",
         "ro.config.dha_empty_max=36\n",
         "ro.sys.fw.bg_apps_limit=32\n",
@@ -556,6 +657,52 @@ def build_system_img():
         "sif /system/build.prop uid 0",
         "sif /system/build.prop gid 0",
     ])
+
+    # Patch /system/etc/prop.default: pm.dexopt.install=speed -> quicken (matches fast install without dex2oat thermal hang)
+    prop_def_local = os.path.join(WORK, "prop.default")
+    subprocess.run(["debugfs", "-R", f"dump /system/etc/prop.default {prop_def_local}", out_sys], check=True)
+    with open(prop_def_local, "r", encoding="utf-8", errors="ignore") as f:
+        prop_def = f.read()
+    assert "pm.dexopt.install=" in prop_def, "Expected pm.dexopt.install= in /system/etc/prop.default"
+    prop_def = re.sub(r"(?m)^pm\.dexopt\.install=.*$", "pm.dexopt.install=quicken", prop_def)
+    assert "pm.dexopt.install=quicken" in prop_def
+    with open(prop_def_local, "w", encoding="utf-8", newline="\n") as f:
+        f.write(prop_def)
+    add_cmds.extend([
+        "rm /system/etc/prop.default",
+        f"write {prop_def_local} /system/etc/prop.default",
+        "sif /system/etc/prop.default mode 0100644",
+        "sif /system/etc/prop.default uid 0",
+        "sif /system/etc/prop.default gid 0",
+    ])
+    print("Patched /system/etc/prop.default (pm.dexopt.install=quicken)", flush=True)
+
+    # Create non-empty /system/csc/cscfeature.xml stub so SemCscFeature stops re-parsing 44k-line OMC on every query
+    csc_local = os.path.join(WORK, "cscfeature.xml")
+    with open(csc_local, "w", encoding="utf-8", newline="\n") as f:
+        f.write('<?xml version="1.0" encoding="UTF-8"?>\n<SamsungMobileFeature>\n  <FeatureSet>\n  </FeatureSet>\n</SamsungMobileFeature>\n')
+    add_cmds.extend([
+        "mkdir /system/csc",
+        "sif /system/csc mode 040755",
+        "sif /system/csc uid 0",
+        "sif /system/csc gid 0",
+        f"write {csc_local} /system/csc/cscfeature.xml",
+        "sif /system/csc/cscfeature.xml mode 0100644",
+        "sif /system/csc/cscfeature.xml uid 0",
+        "sif /system/csc/cscfeature.xml gid 0",
+    ])
+    print("Prepared /system/csc/cscfeature.xml stub", flush=True)
+
+    # Install SM-N9005 keystrings database so dialer service codes (*#06#, *#0*#, *#0228#, etc.) work
+    keystrings_local = os.path.join(WORK, "sm-n9005_keystrings.dat")
+    assert os.path.exists(keystrings_local), f"Missing {keystrings_local}"
+    add_cmds.extend([
+        f"write {keystrings_local} /system/etc/sm-n9005_keystrings.dat",
+        "sif /system/etc/sm-n9005_keystrings.dat mode 0100644",
+        "sif /system/etc/sm-n9005_keystrings.dat uid 0",
+        "sif /system/etc/sm-n9005_keystrings.dat gid 0",
+    ])
+    print("Prepared /system/etc/sm-n9005_keystrings.dat (dialer codes)", flush=True)
 
     # Install static Note 3 LED framework overlay (enables config_intrusiveNotificationLed=true,
     # which stock Galaxy J4 framework-res.apk disables since J4 has no physical LED)
@@ -599,13 +746,19 @@ def build_system_img():
             "    write /sys/class/sec/led/led_pattern 0\n"
             "\n"
             "on property:sys.boot_completed=1\n"
-            "    # Interactive CPU governor: cooler thermal profile while staying responsive & idling at 300 MHz\n"
-            "    write /sys/devices/system/cpu/cpufreq/interactive/go_hispeed_load 90\n"
-            "    write /sys/devices/system/cpu/cpufreq/interactive/hispeed_freq 1190400\n"
-            "    write /sys/devices/system/cpu/cpufreq/interactive/above_hispeed_delay \"20000 1400000:40000 1700000:20000\"\n"
+            "    # Interactive CPU governor: cooler & snappy profile (adopts LOLZ-V18 hold/slack timings while idling at 300 MHz)\n"
+            "    write /sys/devices/system/cpu/cpufreq/interactive/go_hispeed_load 95\n"
+            "    write /sys/devices/system/cpu/cpufreq/interactive/hispeed_freq 1036800\n"
+            "    write /sys/devices/system/cpu/cpufreq/interactive/target_loads \"85 1036800:88 1190400:90 1497600:94 1728000:96 1958400:98\"\n"
+            "    write /sys/devices/system/cpu/cpufreq/interactive/above_hispeed_delay \"20000 1190400:60000 1728000:74000 1958400:82000 2265600:120000\"\n"
             "    write /sys/devices/system/cpu/cpufreq/interactive/min_sample_time 40000\n"
-            "    write /sys/devices/system/cpu/cpufreq/interactive/timer_rate 30000\n"
-            "    write /sys/module/cpu_boost/parameters/input_boost_ms 40\n"
+            "    write /sys/devices/system/cpu/cpufreq/interactive/timer_rate 40000\n"
+            "    write /sys/devices/system/cpu/cpufreq/interactive/timer_slack 80000\n"
+            "    write /sys/devices/system/cpu/cpufreq/interactive/io_is_busy 0\n"
+            "    write /sys/module/cpu_boost/parameters/boost_ms 0\n"
+            "    write /sys/module/cpu_boost/parameters/sync_threshold 1190400\n"
+            "    write /sys/module/cpu_boost/parameters/input_boost_freq 1190400\n"
+            "    write /sys/module/cpu_boost/parameters/input_boost_ms 30\n"
             "\n"
             "    # VM & 1 GB ZRAM tuning (optimal for 3 GB RAM + ZRAM)\n"
             "    write /proc/sys/vm/swappiness 100\n"
@@ -615,10 +768,13 @@ def build_system_img():
             "    write /proc/sys/vm/dirty_ratio 15\n"
             "    write /proc/sys/vm/stat_interval 10\n"
             "\n"
-            "    # eMMC flash storage I/O overhead reduction (keeps ROW scheduler)\n"
-            "    write /sys/block/mmcblk0/queue/read_ahead_kb 256\n"
+            "    # eMMC & microSD storage I/O tuning (keeps ROW scheduler, adopts LOLZ-V18 read-ahead & iostats=0)\n"
+            "    write /sys/block/mmcblk0/queue/read_ahead_kb 512\n"
             "    write /sys/block/mmcblk0/queue/add_random 0\n"
             "    write /sys/block/mmcblk0/queue/iostats 0\n"
+            "    write /sys/block/mmcblk1/queue/read_ahead_kb 1024\n"
+            "    write /sys/block/mmcblk1/queue/add_random 0\n"
+            "    write /sys/block/mmcblk1/queue/iostats 0\n"
             "\n"
             "    # TCP responsiveness\n"
             "    write /proc/sys/net/ipv4/tcp_fastopen 3\n"
@@ -955,6 +1111,7 @@ def build_system_img():
         (0x36570, "5411d6021a0059136e200a0801000c011f0129026e203407210012010f01", "12000f00" + "0000" * 13, "c.isDownLoadingForUid"),
         (0x365c4, "5411d6021a00c3156e200a0801000c011f019c036e10cd0d01000a010f01", "12000f00" + "0000" * 13, "c.isGameSupportLRP"),
         (0x365f4, "5411d6021a00c3156e200a0801000c011f019c036e40d00d21430c011101", "12001100" + "0000" * 13, "c.supportVRTemperaturesInformation"),
+        (0x36cec, "5420d6021a01ab136e200a0810000c001f0011046e3065103004", "280d" + "0000" * 12, "c.sendCommand"),
     ]
     with zipfile.ZipFile(sdhms_orig, "r") as zin, zipfile.ZipFile(sdhms_patched, "w") as zout:
         for zi in zin.infolist():
@@ -1445,36 +1602,41 @@ def build_system_img():
     ])
     print("Patched wifi-service.jar (fixed Wi-Fi MAC address in About phone + disabled unsupported MAC randomization)", flush=True)
 
-    # Fix Note 3 Notification LED in /system/framework/services.jar (classes2.dex):
-    # 1. NotificationManagerService$SettingsObserver.update() @ 0x294b30:
-    #    Change Settings.System.getIntForUser("led_indicator_missed_event", default=v2(0)) -> v3(1)
-    #    matching BatteryService so dirty flashes / unset keys default to LED enabled while still
-    #    respecting Settings -> Notifications -> LED indicator when toggled off.
-    # 2. NotificationRecord.calculateLights() @ 0x29f70c & 0x29f71a:
-    #    Android 10 NotificationChannel defaults mLights=false so modern apps that omit
-    #    channel.enableLights(true) never blink. NOP the shouldShowLights() branch (0x29f70c)
-    #    and dead fallback (0x29f71a) so all importance >= DEFAULT notifications (enforced by
-    #    buzzBeepBlinkLocked/canShowLightsLocked) blink blue #ff0000ff (or channel custom RGB),
-    #    while silent/low-priority notifications, DND, screen-on, and LED Indicator switch still work.
+    # Patch /system/framework/services.jar:
+    # - classes.dex:
+    #   SatsService$AtCmdHandler.run() @ 0x2f46b4 -> return-void (stops AT-command socket reconnect loop)
+    # - classes2.dex:
+    #   1. NotificationManagerService$SettingsObserver.update() @ 0x294b30: default led_indicator_missed_event -> 1
+    #   2. NotificationRecord.calculateLights() @ 0x29f70c & 0x29f71a: blink all default/high-priority notifications
+    #   3. com.android.server.sdp.util.DaemonConnector.run() @ 0x3f1744 -> return-void (stops SDP socket retry loop)
     svc_orig = os.path.join(WORK, "services.orig.jar")
     svc_patched = os.path.join(WORK, "services.patched.jar")
     subprocess.run(["debugfs", "-R", f"dump /system/framework/services.jar {svc_orig}", J4_IMG], check=True)
     with zipfile.ZipFile(svc_orig, "r") as zin, zipfile.ZipFile(svc_patched, "w") as zout:
         for zi in zin.infolist():
             raw = zin.read(zi.filename)
-            if zi.filename == "classes2.dex":
+            if zi.filename in ("classes.dex", "classes2.dex"):
                 dex = bytearray(raw)
-                # 1. SettingsObserver.update: invoke-static {v0,v4,v2,v1} (4071 146d 1240) -> {v0,v4,v3,v1} (4071 146d 1340)
-                s1 = 0x294ae8 + 16 + 0x1a * 2  # 0x294b2c
-                assert dex[s1:s1+6] == bytes.fromhex("71406d144012"), f"services.jar s1 mismatch: {dex[s1:s1+6].hex()}"
-                dex[s1+4:s1+6] = bytes.fromhex("4013")
-                # 2. NotificationRecord.calculateLights: NOP if-eqz v4,+8 @ 0x0044 and goto+2;const/4 v4,0 @ 0x004b
-                s2 = 0x29f674 + 16 + 0x44 * 2  # 0x29f70c
-                assert dex[s2:s2+4] == bytes.fromhex("38040800"), f"services.jar s2 mismatch: {dex[s2:s2+4].hex()}"
-                dex[s2:s2+4] = bytes.fromhex("00000000")
-                s3 = 0x29f674 + 16 + 0x4b * 2  # 0x29f71a
-                assert dex[s3:s3+4] == bytes.fromhex("28021204"), f"services.jar s3 mismatch: {dex[s3:s3+4].hex()}"
-                dex[s3:s3+4] = bytes.fromhex("00000000")
+                if zi.filename == "classes.dex":
+                    s0 = 0x2F46B4
+                    assert bytes(dex[s0:s0+4]) == bytes.fromhex("5490b126"), f"services.jar s0 mismatch: {dex[s0:s0+4].hex()}"
+                    dex[s0:s0+4] = bytes.fromhex("0e000000")
+                else:
+                    # 1. SettingsObserver.update: invoke-static {v0,v4,v2,v1} (4071 146d 1240) -> {v0,v4,v3,v1} (4071 146d 1340)
+                    s1 = 0x294ae8 + 16 + 0x1a * 2  # 0x294b2c
+                    assert dex[s1:s1+6] == bytes.fromhex("71406d144012"), f"services.jar s1 mismatch: {dex[s1:s1+6].hex()}"
+                    dex[s1+4:s1+6] = bytes.fromhex("4013")
+                    # 2. NotificationRecord.calculateLights: NOP if-eqz v4,+8 @ 0x0044 and goto+2;const/4 v4,0 @ 0x004b
+                    s2 = 0x29f674 + 16 + 0x44 * 2  # 0x29f70c
+                    assert dex[s2:s2+4] == bytes.fromhex("38040800"), f"services.jar s2 mismatch: {dex[s2:s2+4].hex()}"
+                    dex[s2:s2+4] = bytes.fromhex("00000000")
+                    s3 = 0x29f674 + 16 + 0x4b * 2  # 0x29f71a
+                    assert dex[s3:s3+4] == bytes.fromhex("28021204"), f"services.jar s3 mismatch: {dex[s3:s3+4].hex()}"
+                    dex[s3:s3+4] = bytes.fromhex("00000000")
+                    # 3. DaemonConnector.run: return early (prevents SDP socket retry loop)
+                    s4 = 0x3F1744
+                    assert bytes(dex[s4:s4+4]) == bytes.fromhex("2200e303"), f"services.jar s4 mismatch: {dex[s4:s4+4].hex()}"
+                    dex[s4:s4+4] = bytes.fromhex("0e000000")
                 dex[12:32] = hashlib.sha1(dex[32:]).digest()
                 dex[8:12] = struct.pack("<I", zlib.adler32(dex[12:]) & 0xFFFFFFFF)
                 raw = bytes(dex)
@@ -1496,7 +1658,7 @@ def build_system_img():
         "sif /system/framework/services.jar uid 0",
         "sif /system/framework/services.jar gid 0",
     ])
-    print("Patched services.jar (Notification LED: default enabled + blinks for all default/high-priority apps)", flush=True)
+    print("Patched services.jar (Notification LED + stopped SatsService/SDP loops)", flush=True)
 
     # Patch hlte /system/vendor/etc/init/hw/init.qcom.rc for faster One UI 2.0 Wi-Fi startup:
     # 1. Declare ISupplicant@1.2 and ISehSupplicant@2.0 on service wpa_supplicant so hwservicemanager
