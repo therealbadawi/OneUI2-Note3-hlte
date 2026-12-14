@@ -71,10 +71,6 @@ jobs:
 
           make -C build/kernel O=out ARCH=arm HOSTCFLAGS="-fcommon -O2" \
             CROSS_COMPILE="$CROSS_COMPILE" CC="${CROSS_COMPILE}gcc" \
-            -j"$(nproc)" scripts prepare drivers/kernelsu/
-
-          make -C build/kernel O=out ARCH=arm HOSTCFLAGS="-fcommon -O2" \
-            CROSS_COMPILE="$CROSS_COMPILE" CC="${CROSS_COMPILE}gcc" \
             -j"$(nproc)" zImage
 
           test -s build/kernel/out/arch/arm/boot/zImage
