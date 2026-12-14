@@ -61,6 +61,8 @@ jobs:
           export ARCH="arm"
           export SUBARCH="arm"
 
+          mkdir -p build/kernel/out
+
           make -C build/kernel O=out ARCH=arm HOSTCFLAGS="-fcommon -O2" \
             lineage_hlte_bcm2079x_defconfig
 
