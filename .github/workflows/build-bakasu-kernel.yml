@@ -79,16 +79,19 @@ jobs:
       - name: Verify embedded BakaSU symbols in zImage
         run: |
           python3 - <<'PY'
-          import gzip
+          import lzma
           import re
-          import sys
+          from pathlib import Path
 
-          data = open("build/kernel/out/arch/arm/boot/zImage", "rb").read()
-          idx = data.find(b"\x1f\x8b\x08")
-          if idx == -1:
-              raise SystemExit("Could not locate gzip stream inside zImage")
-          decompressed = gzip.decompress(data[idx:])
-          print(f"Decompressed Image size: {len(decompressed)} bytes")
+          zimage = Path("build/kernel/out/arch/arm/boot/zImage").read_bytes()
+          xz_idx = zimage.find(b"\xfd7zXZ\x00")
+          if xz_idx == -1:
+              raise SystemExit("Could not locate XZ stream inside zImage")
+          dec = lzma.LZMADecompressor()
+          decompressed = dec.decompress(zimage[xz_idx:])
+          if not dec.eof:
+              raise SystemExit("Incomplete XZ payload inside zImage")
+          print(f"Decompressed XZ payload from zImage: {len(decompressed)} bytes")
 
           for needle in (b"/data/adb/ksud", b"BakaSU"):
               if needle not in decompressed:
