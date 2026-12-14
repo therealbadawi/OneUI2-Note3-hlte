@@ -93,6 +93,62 @@ endif"""
     )
 
 
+def patch_sucompat_c(kernel_root: str) -> None:
+    """Guard 3.7+ struct filename execveat wrappers that do not exist in Linux 3.4."""
+    sucompat_c = os.path.join(kernel_root, "KernelSU", "kernel", "feature", "sucompat.c")
+    old = """int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags)
+{
+    struct filename *filename;
+    filename = *filename_ptr;
+    if (IS_ERR(filename)) {
+        return -EINVAL;
+    }
+
+    return ksu_handle_execve_common(fd, &filename->name, argv, envp, flags);
+}
+
+int ksu_handle_post_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags, int *retval)
+{
+    struct filename *filename;
+    filename = *filename_ptr;
+    if (IS_ERR(filename)) {
+        return -EINVAL;
+    }
+
+    return ksu_handle_post_execve_common(fd, &filename->name, argv, envp, flags, retval);
+}"""
+    new = """#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 7, 0)
+int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags)
+{
+    struct filename *filename;
+    filename = *filename_ptr;
+    if (IS_ERR(filename)) {
+        return -EINVAL;
+    }
+
+    return ksu_handle_execve_common(fd, &filename->name, argv, envp, flags);
+}
+
+int ksu_handle_post_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags, int *retval)
+{
+    struct filename *filename;
+    filename = *filename_ptr;
+    if (IS_ERR(filename)) {
+        return -EINVAL;
+    }
+
+    return ksu_handle_post_execve_common(fd, &filename->name, argv, envp, flags, retval);
+}
+#endif"""
+    replace_exact(
+        sucompat_c,
+        old,
+        new,
+        "sucompat.c Linux 3.4 struct filename guard",
+        optional_if_present="LINUX_VERSION_CODE >= KERNEL_VERSION(3, 7, 0)",
+    )
+
+
 def patch_stat_c(kernel_root: str) -> None:
     stat_c = os.path.join(kernel_root, "fs", "stat.c")
 
@@ -400,6 +456,7 @@ def main() -> int:
     kernel_root = os.path.abspath(sys.argv[1])
     wire_drivers(kernel_root)
     patch_preinit_runner_mk(kernel_root)
+    patch_sucompat_c(kernel_root)
     patch_stat_c(kernel_root)
     patch_open_c(kernel_root)
     patch_sys_c(kernel_root)
