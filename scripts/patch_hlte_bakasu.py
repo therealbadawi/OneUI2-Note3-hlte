@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Integrate BakaSU (ReSukiSU) manual hooks into LineageOS msm8974 (hlte) 3.4 kernel."""
 
+import argparse
 import os
 import re
 import sys
@@ -462,12 +463,17 @@ static int do_execve_common(const char *filename,
             raise RuntimeError(f"Deprecated symbol {deprecated} matched as whole word in {exec_c}")
 
 
-def patch_defconfig(kernel_root: str) -> None:
+def patch_defconfig(kernel_root: str, localversion: str = "-Nyx-hlte") -> None:
+    if any(ch in localversion for ch in ('"', "\n", "\r")):
+        raise ValueError(f"Invalid localversion: {localversion!r}")
+
     defconfig = os.path.join(kernel_root, "arch", "arm", "configs", "lineage_hlte_bcm2079x_defconfig")
     with open(defconfig, "r", encoding="utf-8") as f:
         lines = f.read().splitlines()
 
     desired = {
+        "CONFIG_LOCALVERSION": f'CONFIG_LOCALVERSION="{localversion}"',
+        "CONFIG_LOCALVERSION_AUTO": "# CONFIG_LOCALVERSION_AUTO is not set",
         "CONFIG_KSU": "CONFIG_KSU=y",
         "CONFIG_KSU_TRACEPOINT_HOOK": "# CONFIG_KSU_TRACEPOINT_HOOK is not set",
         "CONFIG_KSU_MANUAL_HOOK": "CONFIG_KSU_MANUAL_HOOK=y",
@@ -491,15 +497,20 @@ def patch_defconfig(kernel_root: str) -> None:
     filtered.extend(desired.values())
     with open(defconfig, "w", encoding="utf-8") as f:
         f.write("\n".join(filtered) + "\n")
-    print(f"[ok]   updated BakaSU options in {defconfig}")
+    print(f"[ok]   updated BakaSU + localversion ({localversion}) options in {defconfig}")
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
-        print(f"Usage: {sys.argv[0]} <kernel_root>", file=sys.stderr)
-        return 2
+    parser = argparse.ArgumentParser(description="Patch hlte msm8974 kernel for BakaSU.")
+    parser.add_argument("kernel_root", help="Path to kernel source root")
+    parser.add_argument(
+        "--localversion",
+        default="-Nyx-hlte",
+        help="CONFIG_LOCALVERSION string (default: -Nyx-hlte)",
+    )
+    args = parser.parse_args()
 
-    kernel_root = os.path.abspath(sys.argv[1])
+    kernel_root = os.path.abspath(args.kernel_root)
     wire_drivers(kernel_root)
     patch_preinit_runner_mk(kernel_root)
     patch_sucompat_c(kernel_root)
@@ -508,7 +519,7 @@ def main() -> int:
     patch_open_c(kernel_root)
     patch_sys_c(kernel_root)
     patch_exec_c(kernel_root)
-    patch_defconfig(kernel_root)
+    patch_defconfig(kernel_root, args.localversion)
     return 0
 
 

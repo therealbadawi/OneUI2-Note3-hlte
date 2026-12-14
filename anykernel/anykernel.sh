@@ -4,7 +4,7 @@
 ### AnyKernel setup
 # global properties
 properties() { '
-kernel.string=OneUI2 Note3 hlte BakaSU Kernel
+kernel.string=Nyx-hlte BakaSU Kernel (OneUI2 Note3)
 do.devicecheck=1
 do.modules=0
 do.systemless=0
