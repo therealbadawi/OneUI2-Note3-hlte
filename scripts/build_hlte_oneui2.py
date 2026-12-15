@@ -21,6 +21,7 @@ STAGE_HLTE_VENDOR = os.path.join(WORK, "stage_hlte_vendor")
 STAGE_S5_OVERLAY = os.path.join(WORK, "stage_s5_overlay")
 ROM_VERSION = os.environ.get("ROM_VERSION", "Stable 1.3")
 KERNEL_ZIMAGE = os.environ.get("KERNEL_ZIMAGE", "")
+BAKASU_APK = os.environ.get("BAKASU_APK", "")
 FINAL_ZIP = os.environ.get("OUT_ZIP", os.path.join(WORK, "OneUI2-Note3-hlte-Stable-1.3.zip"))
 
 # Target ext4 size: 588800 * 4096 = 2,411,724,800 bytes (2300 MiB)
@@ -1943,6 +1944,82 @@ def build_system_img():
     print(f"Applying {len(add_cmds)} debugfs write commands...", flush=True)
     debugfs_batch(out_sys, add_cmds, write=True)
 
+    bakasu_apk = resolve_bakasu_apk()
+    if bakasu_apk:
+        install_bakasu_system_app(out_sys, bakasu_apk)
+
+    finalize_system_ext4(out_sys)
+    return out_sys
+
+
+def resolve_bakasu_apk():
+    if BAKASU_APK:
+        return BAKASU_APK
+    cand = os.path.join(WORK, "BakaSU.apk")
+    return cand if os.path.exists(cand) else None
+
+
+def install_bakasu_system_app(out_sys, bakasu_apk):
+    """Install signed BakaSU APK and executable ARM32 native libs under /system/app/BakaSU."""
+    assert os.path.exists(bakasu_apk), f"Missing BakaSU APK: {bakasu_apk}"
+    print(f"\n=== Installing BakaSU system app from {bakasu_apk} ===", flush=True)
+    lib_stage = os.path.join(OUT_DIR, "_bakasu_lib_stage")
+    if os.path.exists(lib_stage):
+        shutil.rmtree(lib_stage)
+    os.makedirs(lib_stage, exist_ok=True)
+    extracted = []
+    try:
+        with zipfile.ZipFile(bakasu_apk, "r") as zf:
+            for info in zf.infolist():
+                if info.filename.startswith("lib/armeabi-v7a/") and info.filename.endswith(".so"):
+                    so_name = os.path.basename(info.filename)
+                    dst = os.path.join(lib_stage, so_name)
+                    with zf.open(info) as src, open(dst, "wb") as out_f:
+                        shutil.copyfileobj(src, out_f)
+                    extracted.append((so_name, dst))
+        so_names = {n for n, _ in extracted}
+        assert {"libkernelsu.so", "libksud.so"}.issubset(so_names), f"Incomplete APK native libs: {so_names}"
+
+        cmds = debugfs_rm_rf(out_sys, "/system/app/BakaSU")
+        cmds.extend([
+            "mkdir /system/app/BakaSU",
+            "sif /system/app/BakaSU mode 040755",
+            "sif /system/app/BakaSU uid 0",
+            "sif /system/app/BakaSU gid 0",
+            f"write {bakasu_apk} /system/app/BakaSU/BakaSU.apk",
+            "sif /system/app/BakaSU/BakaSU.apk mode 0100644",
+            "sif /system/app/BakaSU/BakaSU.apk uid 0",
+            "sif /system/app/BakaSU/BakaSU.apk gid 0",
+            "mkdir /system/app/BakaSU/lib",
+            "sif /system/app/BakaSU/lib mode 040755",
+            "sif /system/app/BakaSU/lib uid 0",
+            "sif /system/app/BakaSU/lib gid 0",
+            "mkdir /system/app/BakaSU/lib/arm",
+            "sif /system/app/BakaSU/lib/arm mode 040755",
+            "sif /system/app/BakaSU/lib/arm uid 0",
+            "sif /system/app/BakaSU/lib/arm gid 0",
+        ])
+        for so_name, dst in sorted(extracted):
+            cmds.extend([
+                f"write {dst} /system/app/BakaSU/lib/arm/{so_name}",
+                f"sif /system/app/BakaSU/lib/arm/{so_name} mode 0100755",
+                f"sif /system/app/BakaSU/lib/arm/{so_name} uid 0",
+                f"sif /system/app/BakaSU/lib/arm/{so_name} gid 0",
+            ])
+        res = debugfs_batch(out_sys, cmds, write=True)
+        assert res.returncode == 0, f"debugfs write failed installing BakaSU: {res.stderr}"
+    finally:
+        if os.path.exists(lib_stage):
+            shutil.rmtree(lib_stage)
+
+    ls_app = subprocess.run(["debugfs", "-R", "ls -l /system/app/BakaSU", out_sys], capture_output=True, text=True, check=True)
+    ls_lib = subprocess.run(["debugfs", "-R", "ls -l /system/app/BakaSU/lib/arm", out_sys], capture_output=True, text=True, check=True)
+    assert "BakaSU.apk" in ls_app.stdout, "Missing /system/app/BakaSU/BakaSU.apk after write"
+    assert "libkernelsu.so" in ls_lib.stdout and "libksud.so" in ls_lib.stdout, "Missing BakaSU ARM libs after write"
+    print(f"Installed /system/app/BakaSU/BakaSU.apk + {len(extracted)} ARM native libs (lib/arm/* mode 0755)", flush=True)
+
+
+def finalize_system_ext4(out_sys):
     print("\n=== Step 5: Checking and shrinking ext4 image cleanly ===", flush=True)
     run(["e2fsck", "-f", "-y", out_sys], check=False)
     p_out = subprocess.run(["resize2fs", "-P", out_sys], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
@@ -1958,7 +2035,6 @@ def build_system_img():
     sz = os.path.getsize(out_sys)
     print(f"Final system.img size: {sz} bytes ({sz / (1024*1024):.2f} MiB)", flush=True)
     assert sz <= 2415919104, f"system.img too large: {sz}"
-    return out_sys
 
 
 def md5_file(path):
@@ -2078,8 +2154,8 @@ exit 0
     print(f"SUCCESS! Created {FINAL_ZIP} ({os.path.getsize(FINAL_ZIP) / (1024*1024):.1f} MiB)", flush=True)
 
 
-def repack_system_from_base_zip(base_zip):
-    """Unpack system.img.gz from an existing release ZIP and stamp ro.hlteport.version."""
+def repack_system_from_base_zip(base_zip, bakasu_apk=None):
+    """Unpack system.img.gz from an existing release ZIP, stamp version, and optionally bake BakaSU."""
     print(f"\n=== Unpacking system.img from {base_zip} ===", flush=True)
     os.makedirs(OUT_DIR, exist_ok=True)
     out_sys = os.path.join(OUT_DIR, "system.img")
@@ -2127,13 +2203,26 @@ def repack_system_from_base_zip(base_zip):
     )
     assert res.returncode == 0, f"debugfs write failed: {res.stderr}"
     os.remove(bp_local)
-    run(["e2fsck", "-f", "-y", out_sys], check=False)
+    if bakasu_apk:
+        run(["e2fsck", "-f", "-y", out_sys], check=False)
+        run(["resize2fs", out_sys, str(TARGET_BLOCKS)])
+        install_bakasu_system_app(out_sys, bakasu_apk)
+        finalize_system_ext4(out_sys)
+    else:
+        run(["e2fsck", "-f", "-y", out_sys], check=False)
     return out_sys
 
 
-def configure_paths(work_dir=None, out_zip=None, kernel_zimage=None, version_label=None, hlte_boot=None):
+def configure_paths(
+    work_dir=None,
+    out_zip=None,
+    kernel_zimage=None,
+    version_label=None,
+    hlte_boot=None,
+    bakasu_apk=None,
+):
     global WORK, S5_IMG, J4_IMG, HLTE_IMG, HLTE_BOOT, OUT_DIR, STAGE_HLTE_VENDOR, STAGE_S5_OVERLAY
-    global FINAL_ZIP, KERNEL_ZIMAGE, ROM_VERSION
+    global FINAL_ZIP, KERNEL_ZIMAGE, ROM_VERSION, BAKASU_APK
     if work_dir:
         WORK = os.path.abspath(work_dir)
         S5_IMG = os.path.join(WORK, "s5/system.img")
@@ -2153,6 +2242,8 @@ def configure_paths(work_dir=None, out_zip=None, kernel_zimage=None, version_lab
         KERNEL_ZIMAGE = kernel_zimage
     if version_label:
         ROM_VERSION = version_label
+    if bakasu_apk is not None:
+        BAKASU_APK = bakasu_apk
 
 
 if __name__ == "__main__":
@@ -2161,6 +2252,7 @@ if __name__ == "__main__":
     parser.add_argument("--out-zip", help="Output flashable ZIP path (overrides OUT_ZIP)")
     parser.add_argument("--hlte-boot", help="Source hlte boot.img path (default: <WORK_DIR>/hlte/boot.img)")
     parser.add_argument("--kernel-zimage", help="Optional ARM zImage to bake into boot.img (e.g. Nyx-hlte BakaSU)")
+    parser.add_argument("--bakasu-apk", help="Optional BakaSU Manager APK to bake under /system/app/BakaSU")
     parser.add_argument("--kernel-label", help="Kernel banner string shown in TWRP installer")
     parser.add_argument("--version-label", help="Version banner string shown in TWRP installer & ro.hlteport.version")
     parser.add_argument("--base-zip", help="Optional existing ROM ZIP (e.g. Stable 1.2) to repack with new boot/version")
@@ -2172,9 +2264,11 @@ if __name__ == "__main__":
         kernel_zimage=args.kernel_zimage or KERNEL_ZIMAGE or None,
         version_label=args.version_label,
         hlte_boot=args.hlte_boot,
+        bakasu_apk=args.bakasu_apk,
     )
     k_img = KERNEL_ZIMAGE or None
     k_label = args.kernel_label or ("3.4.113-Nyx-hlte (BakaSU)" if k_img else None)
-    sys_img = repack_system_from_base_zip(args.base_zip) if args.base_zip else build_system_img()
+    b_apk = resolve_bakasu_apk()
+    sys_img = repack_system_from_base_zip(args.base_zip, bakasu_apk=b_apk) if args.base_zip else build_system_img()
     boot = patch_boot_img(kernel_zimage=k_img)
     package_zip(boot, sys_img, kernel_label=k_label)
