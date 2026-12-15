@@ -1573,26 +1573,7 @@ def build_system_img():
     wifi_orig = os.path.join(WORK, "wifi-service.orig.jar")
     wifi_patched = os.path.join(WORK, "wifi-service.patched.jar")
     subprocess.run(["debugfs", "-R", f"dump /system/framework/wifi-service.jar {wifi_orig}", S5_IMG], check=True)
-    with zipfile.ZipFile(wifi_orig, "r") as zin, zipfile.ZipFile(wifi_patched, "w") as zout:
-        for zi in zin.infolist():
-            raw = zin.read(zi.filename)
-            if zi.filename == "classes.dex":
-                dex = bytearray(raw)
-                # 1. ClientModeImpl.<init> (+0x98c): move-result v0 (0a00) -> const/4 v0, 0 (1200)
-                w1 = 0x15e034 + 16 + 0x98c
-                assert dex[w1:w1+6] == bytes.fromhex("0a005c10900c"), f"wifi-service w1 mismatch: {dex[w1:w1+6].hex()}"
-                dex[w1:w1+2] = bytes.fromhex("1200")
-                # 2. ClientModeImpl.getFactoryMacAddress (+0x22): if-nez v1, +0xb (39010b00) -> nop; nop (00000000)
-                w2 = 0x15bcb8 + 16 + 0x22
-                assert dex[w2:w2+4] == bytes.fromhex("39010b00"), f"wifi-service w2 mismatch: {dex[w2:w2+4].hex()}"
-                dex[w2:w2+4] = bytes.fromhex("00000000")
-                dex[12:32] = hashlib.sha1(dex[32:]).digest()
-                dex[8:12] = struct.pack("<I", zlib.adler32(dex[12:]) & 0xFFFFFFFF)
-                raw = bytes(dex)
-            nzi = zipfile.ZipInfo(filename=zi.filename, date_time=zi.date_time)
-            nzi.compress_type = zi.compress_type
-            nzi.external_attr = zi.external_attr
-            zout.writestr(nzi, raw)
+    patch_wifi_service_jar(wifi_orig, wifi_patched)
     add_cmds.extend([
         "rm /system/framework/wifi-service.jar",
         f"write {wifi_patched} /system/framework/wifi-service.jar",
@@ -1600,7 +1581,7 @@ def build_system_img():
         "sif /system/framework/wifi-service.jar uid 0",
         "sif /system/framework/wifi-service.jar gid 0",
     ])
-    print("Patched wifi-service.jar (fixed Wi-Fi MAC address in About phone + disabled unsupported MAC randomization)", flush=True)
+    print("Patched wifi-service.jar (Wi-Fi MAC/randomization fix + Mobile Hotspot AOSP IHostapd@1.1 fallback)", flush=True)
 
     # Patch /system/framework/services.jar:
     # - classes.dex:
@@ -2297,8 +2278,149 @@ def upsert_build_props(lines, props):
     return out
 
 
+def _dex_u16s(*words):
+    return struct.pack("<" + "H" * len(words), *words)
+
+
+def patch_wifi_service_dex(raw_dex):
+    """Idempotently patch One UI 2.0 wifi-service.jar classes.dex for hlte Wi-Fi & Mobile Hotspot."""
+    dex = bytearray(raw_dex)
+
+    def apply_exact(name, off, orig, patched):
+        cur = bytes(dex[off : off + len(orig)])
+        if cur == patched:
+            return
+        assert cur == orig, f"wifi-service {name} mismatch at 0x{off:x}: got {cur.hex()}, expected {orig.hex()}"
+        dex[off : off + len(patched)] = patched
+
+    # 1. ClientModeImpl.<init> (+0x98c): move-result v0 (0a00) -> const/4 v0, 0 (1200)
+    #    Disables unsupported connected MAC randomization on legacy Broadcom bcmdhd HAL.
+    apply_exact("w1", 0x15E034 + 16 + 0x98C, bytes.fromhex("0a005c10900c"), bytes.fromhex("12005c10900c"))
+    # 2. ClientModeImpl.getFactoryMacAddress (+0x22): if-nez v1, +0xb (39010b00) -> nop; nop
+    #    Fixes Wi-Fi MAC address reporting in About phone.
+    apply_exact("w2", 0x15BCB8 + 16 + 0x22, bytes.fromhex("39010b00"), bytes.fromhex("00000000"))
+
+    # 3. HostapdHal.initHostapdService (+u16 0x002c):
+    #    Tolerate null mISehHostapd (LineageOS hostapd only exports AOSP @1.1::IHostapd).
+    apply_exact(
+        "h1_initHostapdService",
+        0x16F9E4 + 16 + 0x58,
+        _dex_u16s(0x0239, 0x000D),  # if-nez v2, ->+0x0039
+        _dex_u16s(0x0D28, 0x0000),  # goto ->+0x0039; nop
+    )
+
+    # 4. HostapdHal.addAccessPoint (+u16 0x0173):
+    #    Skip ISehHostapd-only whitelist upload (mISehHostapd is null on AOSP hostapd).
+    apply_exact(
+        "h2_skipWhitelist",
+        0x16F370 + 16 + 0x0173 * 2,
+        _dex_u16s(0x0174, 0x2AA3, 0x0010),  # invoke-virtual/range {v16}, readWhiteListFileToSendHostapd()
+        _dex_u16s(0x0000, 0x0000, 0x0000),  # nop; nop; nop
+    )
+
+    # 5. HostapdHal.addAccessPoint (+u16 0x0190..+0x01e9, 90 u16s inside TRY[3]):
+    #    - Replace channel=0 (UI "Auto") with a fixed non-ACS channel (ch 6 on 2.4GHz, ch 36 on 5GHz)
+    #      so hostapd does not invoke ACS on Linux 3.4 bcmdhd (which lacks nl80211 dump_survey).
+    #    - Use standard AOSP IHostapd@1.1::addAccessPoint_1_1 (retry once on FAILURE_IFACE_EXISTS=4).
+    #    - Register standard AOSP IHostapdCallback@1.1 (HostapdHal$HostapdCallback).
+    h3_off = 0x16F370 + 16 + 0x0190 * 2
+    h3_len_u16 = 0x01EA - 0x0190
+    h3_words = [
+        0x6D54, 0x03C5,          # +0x0190: iget-object v13, v6, IfaceParams->channelParams
+        0xDE52, 0x03BE,          # +0x0192: iget v14, v13, ChannelParams->channel
+        0x0E39, 0x000B,          # +0x0194: if-nez v14, ->+0x019f
+        0xDF52, 0x03BD,          # +0x0196: iget v15, v13, ChannelParams->band
+        0x6E12,                  # +0x0198: const/4 v14, 6
+        0x0F38, 0x0004,          # +0x0199: if-eqz v15, ->+0x019d (BAND_2_4_GHZ == 0)
+        0x0E13, 0x0024,          # +0x019b: const/16 v14, 36 (5GHz UNII-1 worldwide)
+        0xDE59, 0x03BE,          # +0x019d: iput v14, v13, ChannelParams->channel
+        0x106E, 0x2A95, 0x0001,  # +0x019f: invoke-virtual {v1}, HostapdHal->getHostapdMockableV1_1()
+        0x0D0C,                  # +0x01a2: move-result-object v13
+        0x0D38, 0x0047,          # +0x01a3: if-eqz v13, ->+0x01ea (monitor-exit v4; return false)
+        0x3072, 0x0ED1, 0x0BCD,  # +0x01a5: invoke-interface {v13, v12, v11}, V1_1/IHostapd->addAccessPoint_1_1
+        0x000C,                  # +0x01a8: move-result-object v0
+        0x0038, 0x0010,          # +0x01a9: if-eqz v0, ->+0x01b9
+        0x0E52, 0x03B2,          # +0x01ab: iget v14, v0, HostapdStatus->code
+        0x4F12,                  # +0x01ad: const/4 v15, 4 (FAILURE_IFACE_EXISTS)
+        0xFE33, 0x000B,          # +0x01ae: if-ne v14, v15, ->+0x01b9
+        0x1E54, 0x0E3C,          # +0x01b0: iget-object v14, v1, HostapdHal->mIHostapd
+        0x2072, 0x0E85, 0x002E,  # +0x01b2: invoke-interface {v14, v2}, V1_0/IHostapd->removeAccessPoint
+        0x3072, 0x0ED1, 0x0BCD,  # +0x01b5: invoke-interface {v13, v12, v11}, V1_1/IHostapd->addAccessPoint_1_1
+        0x000C,                  # +0x01b8: move-result-object v0
+        0x0D22, 0x068B,          # +0x01b9: new-instance v13, HostapdHal$HostapdCallback
+        0x2070, 0x2A75, 0x001D,  # +0x01bb: invoke-direct {v13, v1}, HostapdCallback.<init>(HostapdHal)
+        0x2070, 0x2AA4, 0x00D1,  # +0x01be: invoke-direct {v1, v13}, HostapdHal->registerCallback(IHostapdCallback)
+        0x0D0A,                  # +0x01c1: move-result v13
+        0x0D39, 0x002A,          # +0x01c2: if-nez v13, ->+0x01ec (checkStatusAndLogFailure)
+        0x091A, 0x2555,          # +0x01c4: const-string v9, "HostapdHal"
+        0x0D1A, 0x138F,          # +0x01c6: const-string v13, "Callback failed. Initialization sehRegisterCallback."
+        0x2071, 0x225D, 0x00D9,  # +0x01c8: invoke-static {v9, v13}, Log.e
+        0x1F28,                  # +0x01cb: goto ->+0x01ea (monitor-exit v4; return false)
+    ]
+    assert len(h3_words) <= h3_len_u16
+    h3_words += [0x0000] * (h3_len_u16 - len(h3_words))
+    h3_patched = _dex_u16s(*h3_words)
+    cur_h3 = bytes(dex[h3_off : h3_off + h3_len_u16 * 2])
+    if cur_h3 != h3_patched:
+        assert (
+            cur_h3[:12] == bytes.fromhex("541d3d0e72407074cd8b0c0d")
+            and cur_h3[-12:] == bytes.fromhex("55251a0d8f1371205d22d900")
+        ), f"wifi-service h3 mismatch: head={cur_h3[:12].hex()} tail={cur_h3[-12:].hex()}"
+        dex[h3_off : h3_off + h3_len_u16 * 2] = h3_patched
+
+    # 6. HostapdHal.sendHostapdCommand (+u16 0x0000..+0x001b, 28 u16s before TRY[0]):
+    #    When mISehHostapd == null, return "0" for "NUM_STA" (avoids uncaught NumberFormatException
+    #    in SemWifiApClientInfo$2.handleMessage) and null for other Samsung-only commands.
+    h4_off = 0x17032C + 16
+    h4_len_u16 = 0x001C
+    h4_words = [
+        0x0012,                  # +0x0000: const/4 v0, 0
+        0x021A, 0x2555,          # +0x0001: const-string v2, "HostapdHal"
+        0x0312,                  # +0x0003: const/4 v3, 0
+        0x6154, 0x0E3D,          # +0x0004: iget-object v1, v6, HostapdHal->mISehHostapd
+        0x0139, 0x0016,          # +0x0006: if-nez v1, ->+0x001c (normal ISehHostapd path)
+        0x011A, 0x4278,          # +0x0008: const-string v1, "NUM_STA"
+        0x206E, 0x6E3B, 0x0071,  # +0x000a: invoke-virtual {v1, v7}, String.equals(Object)
+        0x010A,                  # +0x000d: move-result v1
+        0x0138, 0x0004,          # +0x000e: if-eqz v1, ->+0x0012 (return v3=null)
+        0x031A, 0x0B3F,          # +0x0010: const-string v3, "0"
+        0x0311,                  # +0x0012: return-object v3
+    ]
+    assert len(h4_words) <= h4_len_u16
+    h4_words += [0x0000] * (h4_len_u16 - len(h4_words))
+    h4_patched = _dex_u16s(*h4_words)
+    cur_h4 = bytes(dex[h4_off : h4_off + h4_len_u16 * 2])
+    if cur_h4 != h4_patched:
+        assert (
+            cur_h4[:12] == bytes.fromhex("12002201dc0d7010746e0100")
+            and cur_h4[-12:] == bytes.fromhex("120054613d0e120338016100")
+        ), f"wifi-service h4 mismatch: head={cur_h4[:12].hex()} tail={cur_h4[-12:].hex()}"
+        dex[h4_off : h4_off + h4_len_u16 * 2] = h4_patched
+
+    dex[12:32] = hashlib.sha1(dex[32:]).digest()
+    dex[8:12] = struct.pack("<I", zlib.adler32(dex[12:]) & 0xFFFFFFFF)
+    return bytes(dex)
+
+
+def patch_wifi_service_jar(src_jar, dst_jar):
+    """Repack wifi-service.jar with patched classes.dex."""
+    with zipfile.ZipFile(src_jar, "r") as zin, zipfile.ZipFile(dst_jar, "w") as zout:
+        saw_dex = False
+        for zi in zin.infolist():
+            raw = zin.read(zi.filename)
+            if zi.filename == "classes.dex":
+                raw = patch_wifi_service_dex(raw)
+                saw_dex = True
+            nzi = zipfile.ZipInfo(filename=zi.filename, date_time=zi.date_time)
+            nzi.compress_type = zi.compress_type
+            nzi.external_attr = zi.external_attr
+            zout.writestr(nzi, raw)
+        assert saw_dex, f"classes.dex missing in {src_jar}"
+    return dst_jar
+
+
 def repack_system_from_base_zip(base_zip, bakasu_apk=None):
-    """Unpack system.img.gz from an existing release ZIP, apply runtime power tweaks, and optionally bake BakaSU."""
+    """Unpack system.img.gz from an existing release ZIP, apply power & Wi-Fi/Hotspot patches, and optionally bake BakaSU."""
     print(f"\n=== Unpacking system.img from {base_zip} ===", flush=True)
     os.makedirs(OUT_DIR, exist_ok=True)
     out_sys = os.path.join(OUT_DIR, "system.img")
@@ -2358,6 +2480,23 @@ def repack_system_from_base_zip(base_zip, bakasu_apk=None):
     with open(iq_local, "w", encoding="utf-8", newline="\n") as f:
         f.write(iq_txt)
 
+    # 5. Patch /system/framework/wifi-service.jar (Wi-Fi MAC/randomization + Mobile Hotspot AOSP IHostapd@1.1)
+    wifi_orig = os.path.join(OUT_DIR, "wifi-service.orig.jar")
+    wifi_patched = os.path.join(OUT_DIR, "wifi-service.patched.jar")
+    for p in (wifi_orig, wifi_patched):
+        if os.path.exists(p):
+            os.remove(p)
+    subprocess.run(["debugfs", "-R", f"dump /system/framework/wifi-service.jar {wifi_orig}", out_sys], check=True)
+    patch_wifi_service_jar(wifi_orig, wifi_patched)
+    debugfs_batch(
+        out_sys,
+        [
+            "rm /system/framework/oat/arm/wifi-service.odex",
+            "rm /system/framework/oat/arm/wifi-service.vdex",
+        ],
+        write=True,
+    )
+
     res = debugfs_batch(
         out_sys,
         [
@@ -2381,11 +2520,17 @@ def repack_system_from_base_zip(base_zip, bakasu_apk=None):
             "sif /system/vendor/etc/init/hw/init.qcom.rc mode 0100644",
             "sif /system/vendor/etc/init/hw/init.qcom.rc uid 0",
             "sif /system/vendor/etc/init/hw/init.qcom.rc gid 0",
+            "rm /system/framework/wifi-service.jar",
+            f"write {wifi_patched} /system/framework/wifi-service.jar",
+            "sif /system/framework/wifi-service.jar mode 0100644",
+            "sif /system/framework/wifi-service.jar uid 0",
+            "sif /system/framework/wifi-service.jar gid 0",
         ],
         write=True,
     )
     assert res.returncode == 0, f"debugfs write failed: {res.stderr}"
-    for p in (bp_local, tweaks_local, spen_sh_local, iq_local):
+    print("Patched wifi-service.jar (Wi-Fi MAC/randomization fix + Mobile Hotspot AOSP IHostapd@1.1 fallback)", flush=True)
+    for p in (bp_local, tweaks_local, spen_sh_local, iq_local, wifi_orig, wifi_patched):
         os.remove(p)
 
     if bakasu_apk:

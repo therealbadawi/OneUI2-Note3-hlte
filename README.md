@@ -25,8 +25,8 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 - **XDA Forums Thread:** [One UI 2.0 for Samsung Galaxy Note 3 LTE (`hlte` / `SM-N9005`)](https://xdaforums.com/t/rom-10-one-ui-2-0-hlte-sm-n9005-one-ui-2-0-stable-1-1-for-samsung-galaxy-note-3-lte.4812634/)
 
 **Checksums (`OneUI2-Note3-hlte-Stable-1.3.zip`, `1170.22 MiB`):**
-- **MD5:** `f6c8ecd02af12fb0905d61544c0b4315`
-- **SHA-256:** `992a6b297accdcd024ca52c4201bd353529d901a70be71e4ff9c0c13fbdf7046`
+- **MD5:** `56bc16db6b8b947290e65bb861bd8eed`
+- **SHA-256:** `5a8e93ebef744cf0cb22f1ef3c6a5c2df7f008db305698a8c9d93d260b73e696`
 
 ### Built-in & Standalone Kernel — `Nyx-hlte` (BakaSU / ReSukiSU)
 
@@ -43,7 +43,7 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 - **Core Hardware, Security & Connectivity**
   - Calls, SMS, 4G LTE mobile data, IMEI, Bluetooth, GPS, and sensors working out of the box
   - **Lockscreen PIN / Pattern / Password** working cleanly across reboots via pure software Keymaster 3.0 (`security_level=SOFTWARE`, legacy `keystore.msm8974.so` Keymaster 0.3 removed)
-  - Wi-Fi stays connected with screen off **with hardware suspend power optimizations enabled (`wifi_suspend_optimizations_enabled=1`, `bcn_li_dtim=3`, unicast packet filtering, reduced 250 ms RX/ctrl wakelock hold, `wifi_scan_always_enabled=0`)**, real hardware Wi-Fi MAC address in **About phone → Status**, faster Wi-Fi/Bluetooth toggle response, and default `GB` (channels 1–13 & 5 GHz) regulatory domain when no SIM card is inserted
+  - Wi-Fi stays connected with screen off **with hardware suspend power optimizations enabled (`wifi_suspend_optimizations_enabled=1`, `bcn_li_dtim=3`, unicast packet filtering, reduced 250 ms RX/ctrl wakelock hold, `wifi_scan_always_enabled=0`)**, real hardware Wi-Fi MAC address in **About phone → Status**, faster Wi-Fi/Bluetooth toggle response, **working Mobile Hotspot (Wi-Fi Tethering)** via AOSP `IHostapd@1.1` fallback in `wifi-service.jar`, and default `GB` (channels 1–13 & 5 GHz) regulatory domain when no SIM card is inserted
   - Persistent date & time across reboots via native Qualcomm `hlte_timekeep` (`libtime_genoff.so` + RTC offset backup)
   - Dialer secret codes (`*#06#`, `*#0*#`, `*#1234#`, `*#0011#`, `*#0228#`, `*#232338#`, `*#232339#`) working out of the box (`/system/etc/sm-n9005_keystrings.dat`)
 - **Camera (13MP Sony IMX135), Photo Editor & Flashlight**

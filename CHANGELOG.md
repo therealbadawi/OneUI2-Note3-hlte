@@ -28,6 +28,11 @@ All notable changes for **One UI 2.0 (Android 10) for Samsung Galaxy Note 3 (`SM
   - **Faster Android 10 Deep Doze (`hlte_spen_init.sh`):** tuned `device_idle_constants` (`light_after_inactive_to=120000`, `inactive_to=300000`, `sensing_to=60000`, `locating_to=15000`, `motion_inactive_to=180000`, `idle_after_inactive_to=180000`, `quick_doze_delay_to=60000`, guarded by `persist.hlte.doze_tune=1`).
   - **Eliminated `init.qcom.rc` Overwrite & Tuned `hlte-tweaks.rc`:** updated `/system/vendor/etc/init/hw/init.qcom.rc` so Qualcomm stock defaults (`1.49 GHz` boost, `io_is_busy=1`, `timer_rate=20000`) no longer race against `hlte-tweaks.rc`; aligned both + added `init.svc.mpdecision=running` trigger with `hispeed_freq=960000`, `input_boost_freq=960000`, `sync_threshold=960000`, `timer_rate=50000`, `timer_slack=120000`, `dirty_writeback_centisecs=3000`, `dirty_expire_centisecs=1000`, `laptop_mode=2`, `scheduler=row`, `westwood` TCP, and explicit `adreno_idler` params.
   - **Background Daemon Reduction (`build.prop`):** added `ro.iorapd.enable=false` and `persist.traced.enable=0` to stop unused readahead/Perfetto trace daemons.
+- **Mobile Hotspot / Wi-Fi Tethering Fix (`wifi-service.jar` via `patch_wifi_service_dex` in `scripts/build_hlte_oneui2.py`):**
+  - Fixed Mobile Hotspot toggle immediately flipping back off (`HostapdHal: Got null mISehHostapd service` on LineageOS `hostapd` which exports standard AOSP `android.hardware.wifi.hostapd@1.1::IHostapd` instead of Samsung `ISehHostapd`).
+  - Patched `HostapdHal.initHostapdService()` to tolerate null `mISehHostapd` and keep `mIHostapd` initialized.
+  - Patched `HostapdHal.addAccessPoint()` to skip the `ISehHostapd`-only whitelist upload, map UI `"Auto"` (`channel=0`) to fixed non-ACS channels (`6` for 2.4 GHz, `36` for 5 GHz — avoiding Linux 3.4 `bcmdhd` ACS `dump_survey` failures), invoke standard `IHostapd@1.1::addAccessPoint_1_1` (with `FAILURE_IFACE_EXISTS` retry), and register standard AOSP `HostapdHal$HostapdCallback` (`IHostapdCallback@1.1`).
+  - Patched `HostapdHal.sendHostapdCommand()` when `mISehHostapd == null` to return `"0"` for `"NUM_STA"` (preventing uncaught `NumberFormatException` in `SemWifiApClientInfo$2.handleMessage`) and `null` for other Samsung-only commands.
 
 ## Stable 1.2 (2026-12-14)
 
