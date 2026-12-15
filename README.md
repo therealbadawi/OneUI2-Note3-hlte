@@ -24,16 +24,16 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 
 - **XDA Forums Thread:** [One UI 2.0 for Samsung Galaxy Note 3 LTE (`hlte` / `SM-N9005`)](https://xdaforums.com/t/rom-10-one-ui-2-0-hlte-sm-n9005-one-ui-2-0-stable-1-1-for-samsung-galaxy-note-3-lte.4812634/)
 
-**Checksums (`OneUI2-Note3-hlte-Stable-1.3.zip`, `1170.22 MiB`):**
-- **MD5:** `56bc16db6b8b947290e65bb861bd8eed`
-- **SHA-256:** `5a8e93ebef744cf0cb22f1ef3c6a5c2df7f008db305698a8c9d93d260b73e696`
+**Checksums (`OneUI2-Note3-hlte-Stable-1.3.zip`, `1170.18 MiB`):**
+- **MD5:** `954d07bcce9b3f030b3be5d257438e07`
+- **SHA-256:** `fb8703c3333f76c368a196c2433311eaf14f2693c64d027b2e505afbfa5a76dc`
 
 ### Built-in & Standalone Kernel — `Nyx-hlte` (BakaSU / ReSukiSU)
 
 - **Baked into Stable 1.3** (`3.4.113-Nyx-hlte`, `badawi@hlte`, with **BakaSU Manager v4.2.0-rc3 (`35309`) pre-installed as a system app** under `/system/app/BakaSU/`) and also available as a standalone TWRP add-on ZIP (`8.08 MiB`, for upgrading an existing One UI 2.0 install without re-flashing `/system`): [OneUI2-Note3-hlte-BakaSU-Kernel.zip](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/download/bakasu-kernel/OneUI2-Note3-hlte-BakaSU-Kernel.zip) ([Release `bakasu-kernel`](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/bakasu-kernel))
-  - **MD5:** `5022730f27061a7f65dcc3dffa2a1ac7`
-  - **SHA-256:** `9a40e6d9202dcebf904a57d4b5914b018d3e749c59471a7f88068d1920328fe`
-- Built via GitHub Actions from `LineageOS/android_kernel_samsung_msm8974` (`lineage-17.1`, `3.4.113-Nyx-hlte`) with [Baka-SU/BakaSU](https://github.com/Baka-SU/BakaSU) manual hooks (`CONFIG_KSU_MANUAL_HOOK=y`, `CONFIG_KSU_MULTI_MANAGER_SUPPORT=y`), `throne_tracker.c` `/system/app/BakaSU/BakaSU.apk` fallback support, **`adreno_idler`** (`27 MHz` idle), **Boeffla Wakelock Blocker (`1.1.0-nyx`)**, **`bcmdhd` Wi-Fi power optimizations**, **Westwood+ TCP**, **`row` default I/O**, **`PM_WAKELOCKS_GC`**, and stripped kernel debug bloat.
+  - **MD5:** `286f06b9719ff19687f767490318ccb8`
+  - **SHA-256:** `3f5db64580e0f95551b881531271a37d9c946e075e6f436f8f360cd08d24b9d5`
+- Built via GitHub Actions from `LineageOS/android_kernel_samsung_msm8974` (`lineage-17.1`, `3.4.113-Nyx-hlte`) with [Baka-SU/BakaSU](https://github.com/Baka-SU/BakaSU) manual hooks (`CONFIG_KSU_MANUAL_HOOK=y`, `CONFIG_KSU_MULTI_MANAGER_SUPPORT=y`), `throne_tracker.c` `/system/app/BakaSU/BakaSU.apk` fallback support, **native Knox `0x0` / verified-boot `/proc/cmdline` spoofing** (`ro.boot.warranty_bit=0`, `ro.boot.verifiedbootstate=green`, `ro.boot.flash.locked=1`, `ro.boot.veritymode=enforcing`), **`adreno_idler`** (`27 MHz` idle), **Boeffla Wakelock Blocker (`1.1.0-nyx`)**, **`bcmdhd` Wi-Fi power optimizations**, **Westwood+ TCP**, **`row` default I/O**, **`PM_WAKELOCKS_GC`**, and stripped kernel debug bloat.
 - **Root Manager:** **BakaSU (`35309`, `armeabi-v7a`)** works out of the box on **Stable 1.3** (survives factory reset). Standalone kernel users should install a matching `35309+` `armeabi-v7a` manager APK from [Baka-SU/BakaSU Actions (`Build Manager`)](https://github.com/Baka-SU/BakaSU/actions/workflows/build-manager.yml) — older `35171` / `34996` APKs report *"Manager update required"*. *(For modules on Linux 3.4, install a Magic Mount metamodule since kernel `overlayfs` is absent.)*
 
 ---
@@ -43,6 +43,7 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 - **Core Hardware, Security & Connectivity**
   - Calls, SMS, 4G LTE mobile data, IMEI, Bluetooth, GPS, and sensors working out of the box
   - **Lockscreen PIN / Pattern / Password** working cleanly across reboots via pure software Keymaster 3.0 (`security_level=SOFTWARE`, legacy `keystore.msm8974.so` Keymaster 0.3 removed)
+  - **Native Knox `0x0` & Samsung App Compatibility (zero LSPosed overhead):** kernel `/proc/cmdline` spoofing (`ro.boot.warranty_bit=0`, `verifiedbootstate=green`, `flash.locked=1`), `ro.config.tima=0`, cleared `ro.config.iccc_version`, `user`/`release-keys` system & vendor props, `wlan.wfd.hdcp=disable` (**Smart View**), and 0-byte `/system/lib/libhal.wsm.samsung.so` (**Galaxy Wearable**)
   - Wi-Fi stays connected with screen off **with hardware suspend power optimizations enabled (`wifi_suspend_optimizations_enabled=1`, `bcn_li_dtim=3`, unicast packet filtering, reduced 250 ms RX/ctrl wakelock hold, `wifi_scan_always_enabled=0`)**, real hardware Wi-Fi MAC address in **About phone → Status**, faster Wi-Fi/Bluetooth toggle response, **working Mobile Hotspot (Wi-Fi Tethering)** via AOSP `IHostapd@1.1` fallback in `wifi-service.jar`, and default `GB` (channels 1–13 & 5 GHz) regulatory domain when no SIM card is inserted
   - Persistent date & time across reboots via native Qualcomm `hlte_timekeep` (`libtime_genoff.so` + RTC offset backup)
   - Dialer secret codes (`*#06#`, `*#0*#`, `*#1234#`, `*#0011#`, `*#0228#`, `*#232338#`, `*#232339#`) working out of the box (`/system/etc/sm-n9005_keystrings.dat`)

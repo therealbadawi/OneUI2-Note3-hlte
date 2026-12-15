@@ -280,6 +280,7 @@ def patch_boot_img(kernel_zimage=None):
         data = bytearray(f.read())
     assert data[:8] == b"ANDROID!", "Invalid boot.img magic"
     cmdline = data[64:576].split(b"\x00")[0].decode("ascii")
+    cmdline = re.sub(r"\bbuildvariant=(userdebug|eng)\b", "buildvariant=user", cmdline)
     if "androidboot.selinux=permissive" not in cmdline:
         cmdline = cmdline.strip() + " androidboot.selinux=permissive"
     enc = cmdline.encode("ascii")
@@ -716,14 +717,24 @@ def build_system_img():
         key = p.split("=")[0] + "="
         if key not in existing_text:
             new_lines.append(p)
-    with open(bp_local, "w", encoding="utf-8") as f:
+    new_lines = remove_build_props(new_lines, SYSTEM_KNOX_REMOVE_PROPS)
+    new_lines = upsert_build_props(new_lines, SYSTEM_KNOX_SPOOF_PROPS)
+    with open(bp_local, "w", encoding="utf-8", newline="\n") as f:
         f.writelines(new_lines)
+    wsm_stub = os.path.join(WORK, "libhal.wsm.samsung.so.empty")
+    with open(wsm_stub, "wb"):
+        pass
     add_cmds.extend([
         "rm /system/build.prop",
         f"write {bp_local} /system/build.prop",
         "sif /system/build.prop mode 0100600",
         "sif /system/build.prop uid 0",
         "sif /system/build.prop gid 0",
+        "rm /system/lib/libhal.wsm.samsung.so",
+        f"write {wsm_stub} /system/lib/libhal.wsm.samsung.so",
+        "sif /system/lib/libhal.wsm.samsung.so mode 0100644",
+        "sif /system/lib/libhal.wsm.samsung.so uid 0",
+        "sif /system/lib/libhal.wsm.samsung.so gid 0",
     ])
 
     # Patch /system/etc/prop.default: pm.dexopt.install=speed -> quicken (matches fast install without dex2oat thermal hang)
@@ -1732,7 +1743,8 @@ def build_system_img():
                 new_vlines.append(l)
         if not has_mainkeys:
             new_vlines.append("qemu.hw.mainkeys=1\n")
-        with open(vbp_local, "w", encoding="utf-8") as f:
+        new_vlines = upsert_build_props(new_vlines, VENDOR_KNOX_SPOOF_PROPS)
+        with open(vbp_local, "w", encoding="utf-8", newline="\n") as f:
             f.writelines(new_vlines)
 
     # Also match ro.odm.build.fingerprint in /system/vendor/odm/etc/build.prop
@@ -2278,6 +2290,29 @@ def upsert_build_props(lines, props):
     return out
 
 
+def remove_build_props(lines, keys):
+    """Remove any property lines whose key matches keys."""
+    prefixes = tuple(f"{k}=" for k in keys)
+    return [line for line in lines if not line.startswith(prefixes)]
+
+
+# Native Knox 0x0 / Samsung app compatibility props (matches KnoxPatch + Enhancer without LSPosed)
+SYSTEM_KNOX_SPOOF_PROPS = {
+    "ro.config.tima": "0",
+    "ro.config.kap": "false",
+    "ro.warranty_bit": "0",
+    "ro.build.keys": "release-keys",
+    "ro.build.official.release": "false",
+    "wlan.wfd.hdcp": "disable",
+}
+SYSTEM_KNOX_REMOVE_PROPS = ("ro.config.iccc_version",)
+VENDOR_KNOX_SPOOF_PROPS = {
+    "ro.vendor.build.tags": "release-keys",
+    "ro.vendor.build.type": "user",
+    "ro.vendor.build.version.incremental": "J400FXXU9CVF1",
+}
+
+
 def _dex_u16s(*words):
     return struct.pack("<" + "H" * len(words), *words)
 
@@ -2446,12 +2481,14 @@ def repack_system_from_base_zip(base_zip, bakasu_apk=None):
     subprocess.run(["debugfs", "-R", f"dump /system/build.prop {bp_local}", out_sys], check=True)
     with open(bp_local, "r", encoding="utf-8", errors="ignore") as f:
         lines = f.readlines()
+    lines = remove_build_props(lines, SYSTEM_KNOX_REMOVE_PROPS)
     new_lines = upsert_build_props(
         lines,
         {
             "ro.hlteport.version": ROM_VERSION.replace(" ", "-"),
             "ro.iorapd.enable": "false",
             "persist.traced.enable": "0",
+            **SYSTEM_KNOX_SPOOF_PROPS,
         },
     )
     with open(bp_local, "w", encoding="utf-8", newline="\n") as f:
@@ -2497,6 +2534,22 @@ def repack_system_from_base_zip(base_zip, bakasu_apk=None):
         write=True,
     )
 
+    # 6. Update /system/vendor/build.prop (user/release-keys + matching incremental ID)
+    vbp_local = os.path.join(OUT_DIR, "vendor_build.prop")
+    if os.path.exists(vbp_local):
+        os.remove(vbp_local)
+    subprocess.run(["debugfs", "-R", f"dump /system/vendor/build.prop {vbp_local}", out_sys], check=True)
+    with open(vbp_local, "r", encoding="utf-8", errors="ignore") as f:
+        vlines = f.readlines()
+    new_vlines = upsert_build_props(vlines, VENDOR_KNOX_SPOOF_PROPS)
+    with open(vbp_local, "w", encoding="utf-8", newline="\n") as f:
+        f.writelines(new_vlines)
+
+    # 7. Stub /system/lib/libhal.wsm.samsung.so (0-byte file, fixes Galaxy Wearable WSM check)
+    wsm_stub = os.path.join(OUT_DIR, "libhal.wsm.samsung.so.empty")
+    with open(wsm_stub, "wb"):
+        pass
+
     res = debugfs_batch(
         out_sys,
         [
@@ -2505,6 +2558,16 @@ def repack_system_from_base_zip(base_zip, bakasu_apk=None):
             "sif /system/build.prop mode 0100600",
             "sif /system/build.prop uid 0",
             "sif /system/build.prop gid 0",
+            "rm /system/vendor/build.prop",
+            f"write {vbp_local} /system/vendor/build.prop",
+            "sif /system/vendor/build.prop mode 0100644",
+            "sif /system/vendor/build.prop uid 0",
+            "sif /system/vendor/build.prop gid 0",
+            "rm /system/lib/libhal.wsm.samsung.so",
+            f"write {wsm_stub} /system/lib/libhal.wsm.samsung.so",
+            "sif /system/lib/libhal.wsm.samsung.so mode 0100644",
+            "sif /system/lib/libhal.wsm.samsung.so uid 0",
+            "sif /system/lib/libhal.wsm.samsung.so gid 0",
             "rm /system/etc/init/hlte-tweaks.rc",
             f"write {tweaks_local} /system/etc/init/hlte-tweaks.rc",
             "sif /system/etc/init/hlte-tweaks.rc mode 0100644",
@@ -2529,8 +2592,8 @@ def repack_system_from_base_zip(base_zip, bakasu_apk=None):
         write=True,
     )
     assert res.returncode == 0, f"debugfs write failed: {res.stderr}"
-    print("Patched wifi-service.jar (Wi-Fi MAC/randomization fix + Mobile Hotspot AOSP IHostapd@1.1 fallback)", flush=True)
-    for p in (bp_local, tweaks_local, spen_sh_local, iq_local, wifi_orig, wifi_patched):
+    print("Patched wifi-service.jar (Wi-Fi MAC/randomization + Mobile Hotspot) + native Knox/WSM/Smart View fixes", flush=True)
+    for p in (bp_local, vbp_local, wsm_stub, tweaks_local, spen_sh_local, iq_local, wifi_orig, wifi_patched):
         os.remove(p)
 
     if bakasu_apk:
