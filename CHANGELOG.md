@@ -2,6 +2,18 @@
 
 All notable changes for **One UI 2.0 (Android 10) for Samsung Galaxy Note 3 (`SM-N9005` / `hlte`)**.
 
+## Stable 1.3 (2026-12-15)
+
+### New Features & Root Integration
+- **Baked-in `Nyx-hlte` BakaSU (`ReSukiSU`) Kernel (`3.4.113-Nyx-hlte` / `badawi@hlte`):**
+  - Replaced stock LineageOS `zImage` directly inside `boot.img` using `repack_qcdt_boot` layout preservation (`patch_boot_img --kernel-zimage` keeping Two-Stage Init ramdisk, `QCDT` DT `1058816` B, `os_version` `0x14000146`, `androidboot.selinux=permissive`, `SEANDROIDENFORCE`, and recomputed AOSP SHA-1 `id`).
+  - Configured clean kernel identification (`CONFIG_LOCALVERSION="-Nyx-hlte"`, `# CONFIG_LOCALVERSION_AUTO is not set`, `KBUILD_BUILD_USER=badawi`, `KBUILD_BUILD_HOST=hlte`, `LOCALVERSION=""`) so **Settings → About phone → Software information → Kernel version** displays `3.4.113-Nyx-hlte` / `badawi@hlte` with no `-dirty` or `-g<hash>` suffix.
+  - Built via GitHub Actions from `LineageOS/android_kernel_samsung_msm8974` (`lineage-17.1`) with [Baka-SU/BakaSU](https://github.com/Baka-SU/BakaSU) (`931799ff`) manual hooks (`CONFIG_KSU_MANUAL_HOOK=y`, `CONFIG_KSU_MULTI_MANAGER_SUPPORT=y`).
+  - Fixed standalone AnyKernel3 boot hang on ARM32 `hlte` by introducing static `-nostdlib` helper [`repack_qcdt_boot.c`](anykernel/tools_src/repack_qcdt_boot.c) (avoiding `magiskboot` GCC 4.9 `zImage` relocator corruption) with 2048-byte sector padding and MD5 read-back verification.
+- **Build Tooling & Metadata (`scripts/build_hlte_oneui2.py`, `scripts/patch_hlte_bakasu.py`, `.github/workflows/build-bakasu-kernel.yml`):**
+  - Added `--kernel-zimage`, `--kernel-label`, `--version-label`, `--hlte-boot`, `--base-zip`, `--work-dir`, and `--out-zip` CLI options to `scripts/build_hlte_oneui2.py`, along with `ro.hlteport.version=Stable-1.3` stamping in `/system/build.prop` and updated `Stable 1.3` / `3.4.113-Nyx-hlte` TWRP installer UI banners.
+  - Added `--localversion` support (with leading-hyphen `argparse` normalization) to `scripts/patch_hlte_bakasu.py` and exported raw `zImage` CI artifacts from `.github/workflows/build-bakasu-kernel.yml`.
+
 ## Stable 1.2 (2026-12-14)
 
 ### Fixes & Improvements

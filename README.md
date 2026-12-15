@@ -3,10 +3,10 @@
 ![Android](https://img.shields.io/badge/Android-10-3DDC84?logo=android&logoColor=white)
 ![One UI](https://img.shields.io/badge/One%20UI-2.0-1428A0?logo=samsung&logoColor=white)
 ![Device](https://img.shields.io/badge/Device-Galaxy%20Note%203%20(hlte)-blue)
-![Status](https://img.shields.io/badge/Release-Stable%201.2-brightgreen)
+![Status](https://img.shields.io/badge/Release-Stable%201.3-brightgreen)
 [![XDA Thread](https://img.shields.io/badge/XDA-Forum%20Thread-F59714?logo=xdadevelopers&logoColor=white)](https://xdaforums.com/t/rom-10-one-ui-2-0-hlte-sm-n9005-one-ui-2-0-stable-1-1-for-samsung-galaxy-note-3-lte.4812634/)
 
-A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Samsung Galaxy Note 3 LTE (`SM-N9005` / `hlte`, MSM8974)**, combining the 32-bit Galaxy J4 (`SM-J400F` `J400FXXU9CVF1`) One UI 2.0 base with LineageOS 17.1 `hlte` kernel/vendor and custom native Note 3 HALs, daemons, and stock-integrated Settings extensions.
+A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Samsung Galaxy Note 3 LTE (`SM-N9005` / `hlte`, MSM8974)**, combining the 32-bit Galaxy J4 (`SM-J400F` `J400FXXU9CVF1`) One UI 2.0 base with LineageOS 17.1 `hlte` kernel/vendor, built-in **`Nyx-hlte`** (`3.4.113-Nyx-hlte`) **BakaSU (`ReSukiSU`)** root support, and custom native Note 3 HALs, daemons, and stock-integrated Settings extensions.
 
 > [!CAUTION]
 > **Before flashing:** your device must be on the **Nordic (`NEE`) Modem (`CP` `N9005XXUGPQB1`) and Bootloader (`BL` `N9005XXSGBQD1`)** — download links: [**CP**](https://t.me/c/1222358827/34674) · [**BL**](https://t.me/c/1222358827/34675). See [Prerequisites](#️-prerequisites--nordic-nee-modem-cp--bootloader-bl-required).
@@ -20,21 +20,22 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 
 | Release | File | Size | Download |
 |---|---|---|---|
-| **Stable 1.2** *(Latest)* | `OneUI2-Note3-hlte-Stable-1.2.zip` | 1.16 GB | [Release v1.2](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/v1.2) *(MEGA link pending)* |
+| **Stable 1.3** *(Latest)* | `OneUI2-Note3-hlte-Stable-1.3.zip` | 1.16 GB | [Release v1.3](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/v1.3) |
+| **Stable 1.2** | `OneUI2-Note3-hlte-Stable-1.2.zip` | 1.16 GB | [Release v1.2](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/v1.2) *(MEGA link pending)* |
 
 - **XDA Forums Thread:** [One UI 2.0 for Samsung Galaxy Note 3 LTE (`hlte` / `SM-N9005`)](https://xdaforums.com/t/rom-10-one-ui-2-0-hlte-sm-n9005-one-ui-2-0-stable-1-1-for-samsung-galaxy-note-3-lte.4812634/)
 
-**Checksums (`OneUI2-Note3-hlte-Stable-1.2.zip`, `1164.43 MiB`):**
-- **MD5:** `a8d313586732180714e56c02a5c200c9`
-- **SHA-256:** `1dc02460d2923590f98fb6b8e57085aa6b433bea756768c59ab057a1cce2a826`
+**Checksums (`OneUI2-Note3-hlte-Stable-1.3.zip`, `1164.48 MiB`):**
+- **MD5:** `c6878e4ba5846c032c4b63f949b52cd2`
+- **SHA-256:** `4e1310a8150e44a61fb263a62f9befe41ba00272ab2ec4060be4ddac48d0251a`
 
-### Optional Root Add-on — BakaSU (`ReSukiSU`) Kernel
+### Built-in & Standalone Kernel — `Nyx-hlte` (BakaSU / ReSukiSU)
 
-- **Kernel ZIP (`8.09 MiB`):** [OneUI2-Note3-hlte-BakaSU-Kernel.zip](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/download/bakasu-kernel/OneUI2-Note3-hlte-BakaSU-Kernel.zip) ([Release `bakasu-kernel`](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/bakasu-kernel))
-  - **MD5:** `31cd78b9cb32e73b4bd4f1925e3b9b89`
-  - **SHA-256:** `c9bf8439c310a07178c1b943e5e2f2497a34168e7b0e123ee2543c76fc2923b3`
-- Built via GitHub Actions from `LineageOS/android_kernel_samsung_msm8974` (`lineage-17.1`, `3.4.113`) with [Baka-SU/BakaSU](https://github.com/Baka-SU/BakaSU) (`3583f6a4`) manual hooks (`CONFIG_KSU_MANUAL_HOOK=y`, `CONFIG_KSU_MULTI_MANAGER_SUPPORT=y`).
-- **Install:** Flash in TWRP over Stable 1.2 (AnyKernel3 replaces only `zImage`, keeping the Two-Stage Init ramdisk intact), then install the `ReSukiSU` (`armeabi-v7a`) manager APK from [Baka-SU/BakaSU Releases](https://github.com/Baka-SU/BakaSU/releases). *(For modules on Linux 3.4, install a Magic Mount metamodule in ReSukiSU since kernel `overlayfs` is absent.)*
+- **Baked into Stable 1.3** (`3.4.113-Nyx-hlte`, `badawi@hlte`) and also available as a standalone TWRP add-on ZIP (`8.10 MiB`, for upgrading **Stable 1.2** without re-flashing `/system`): [OneUI2-Note3-hlte-BakaSU-Kernel.zip](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/download/bakasu-kernel/OneUI2-Note3-hlte-BakaSU-Kernel.zip) ([Release `bakasu-kernel`](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/bakasu-kernel))
+  - **MD5:** `147ebb3a970c52f793a5ca8149fbffad`
+  - **SHA-256:** `efe7affaeff93ef4ea3e8650f1ae1587b74fd09352469ce8dccb896446cb3431`
+- Built via GitHub Actions from `LineageOS/android_kernel_samsung_msm8974` (`lineage-17.1`, `3.4.113-Nyx-hlte`) with [Baka-SU/BakaSU](https://github.com/Baka-SU/BakaSU) (`931799ff`) manual hooks (`CONFIG_KSU_MANUAL_HOOK=y`, `CONFIG_KSU_MULTI_MANAGER_SUPPORT=y`).
+- **Root Manager Setup:** Install the matching **`BakaSU` / `ReSukiSU` (`armeabi-v7a`)** manager APK from [Baka-SU/BakaSU Actions (`Build Manager`)](https://github.com/Baka-SU/BakaSU/actions/workflows/build-manager.yml) (use a current CI build matching kernel UAPI — older `v4.2.0-rc3` `35171` builds report *"Manager update required"*). *(For modules on Linux 3.4, install a Magic Mount metamodule since kernel `overlayfs` is absent.)*
 
 ---
 
@@ -95,13 +96,13 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 1. Flash the **Nordic `CP` + `BL`** with Odin (see Prerequisites).
 2. Boot into **TWRP Recovery**.
 3. Go to **Wipe → Advanced Wipe** and wipe: `Dalvik / ART Cache`, `Cache`, `System`, and `Data`.
-4. Flash `OneUI2-Note3-hlte-Stable-1.2.zip`.
+4. Flash `OneUI2-Note3-hlte-Stable-1.3.zip`.
 5. Reboot to System (first boot takes ~3–5 minutes).
 
 ### Dirty Flash (Upgrading from Stable 1.0 / 1.1 / Beta 8)
 1. Make sure you are already on the **Nordic `CP` + `BL`**.
 2. Boot into **TWRP Recovery**.
-3. Flash `OneUI2-Note3-hlte-Stable-1.2.zip`.
+3. Flash `OneUI2-Note3-hlte-Stable-1.3.zip`.
 4. Wipe `Dalvik / ART Cache` and `Cache`, then reboot.
 
 ---
@@ -110,7 +111,7 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 
 ```text
 ├── README.md                                  # Project overview, download & installation guide
-├── CHANGELOG.md                               # Full changelog from Beta series to Stable 1.2
+├── CHANGELOG.md                               # Full changelog from Beta series to Stable 1.3
 ├── .github/workflows/
 │   └── build-bakasu-kernel.yml                # GitHub Actions CI for optional BakaSU hlte kernel
 ├── anykernel/

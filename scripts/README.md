@@ -2,8 +2,8 @@
 
 Reproducible build automation for One UI 2.0 (`hlte` / `SM-N9005`):
 
-- [`build_hlte_oneui2.py`](build_hlte_oneui2.py) — Assembles `OneUI2-Note3-hlte-Stable-1.2.zip` from extracted base partitions (`s5/system.img`, `j4/system.img`, `hlte/system.img`, `hlte/boot.img`) and custom Note 3 artifacts (`hlte_keylight`, `hlte_timekeep`, `lights.MSM8974.hlte.so`, `libsecimaging.camera.samsung.armv7.so`, `Note3LedOverlay.apk`, `Note3Buttons.apk`, and `sm-n9005_keystrings.dat`).
-- [`patch_hlte_bakasu.py`](patch_hlte_bakasu.py) — Applies **BakaSU (`ReSukiSU`)** manual syscall hooks (`fs/stat.c`, `fs/open.c`, `fs/exec.c`, `kernel/sys.c`), `drivers/kernelsu` Kconfig/Makefile wiring, `preinit_runner` `ld.lld` fallback, and `lineage_hlte_bcm2079x_defconfig` flags to `LineageOS/android_kernel_samsung_msm8974` (`lineage-17.1`, Linux `3.4.113`). Used by [`.github/workflows/build-bakasu-kernel.yml`](../.github/workflows/build-bakasu-kernel.yml).
+- [`build_hlte_oneui2.py`](build_hlte_oneui2.py) — Assembles `OneUI2-Note3-hlte-Stable-1.3.zip` from extracted base partitions (`s5/system.img`, `j4/system.img`, `hlte/system.img`, `hlte/boot.img`) and custom Note 3 artifacts (`hlte_keylight`, `hlte_timekeep`, `lights.MSM8974.hlte.so`, `libsecimaging.camera.samsung.armv7.so`, `Note3LedOverlay.apk`, `Note3Buttons.apk`, and `sm-n9005_keystrings.dat`), with optional `--kernel-zimage` QCDT boot repacking and `--base-zip` incremental repacking.
+- [`patch_hlte_bakasu.py`](patch_hlte_bakasu.py) — Applies **BakaSU (`ReSukiSU`)** manual syscall hooks (`fs/stat.c`, `fs/open.c`, `fs/exec.c`, `kernel/sys.c`), `drivers/kernelsu` Kconfig/Makefile wiring, `preinit_runner` `ld.lld` fallback, `--localversion` (default `-Nyx-hlte`), and `lineage_hlte_bcm2079x_defconfig` flags to `LineageOS/android_kernel_samsung_msm8974` (`lineage-17.1`, Linux `3.4.113`). Used by [`.github/workflows/build-bakasu-kernel.yml`](../.github/workflows/build-bakasu-kernel.yml).
 
 ## Usage
 
@@ -11,8 +11,9 @@ Reproducible build automation for One UI 2.0 (`hlte` / `SM-N9005`):
 
 ```bash
 WORK_DIR=/path/to/work_oneui2 \
-OUT_ZIP=/path/to/OneUI2-Note3-hlte-Stable-1.2.zip \
-python3 scripts/build_hlte_oneui2.py
+OUT_ZIP=/path/to/OneUI2-Note3-hlte-Stable-1.3.zip \
+python3 scripts/build_hlte_oneui2.py \
+  --kernel-zimage /path/to/zImage
 ```
 
 Required tools: `python3`, `debugfs`, `e2fsck`, `resize2fs`, `gzip`, `zip`, `clang`, `ld.lld`, `aapt2`, `javac` (JDK 17), `d8`, and `apksigner`.
@@ -20,5 +21,5 @@ Required tools: `python3`, `debugfs`, `e2fsck`, `resize2fs`, `gzip`, `zip`, `cla
 ### 2. Patch Kernel Tree for BakaSU
 
 ```bash
-python3 scripts/patch_hlte_bakasu.py /path/to/android_kernel_samsung_msm8974
+python3 scripts/patch_hlte_bakasu.py --localversion=-Nyx-hlte /path/to/android_kernel_samsung_msm8974
 ```

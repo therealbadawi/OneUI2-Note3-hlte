@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import argparse
 import hashlib
 import os
 import re
@@ -18,7 +19,9 @@ HLTE_BOOT = os.path.join(WORK, "hlte/boot.img")
 OUT_DIR = os.path.join(WORK, "out")
 STAGE_HLTE_VENDOR = os.path.join(WORK, "stage_hlte_vendor")
 STAGE_S5_OVERLAY = os.path.join(WORK, "stage_s5_overlay")
-FINAL_ZIP = os.environ.get("OUT_ZIP", os.path.join(WORK, "OneUI2-Note3-hlte-Stable-1.2.zip"))
+ROM_VERSION = os.environ.get("ROM_VERSION", "Stable 1.3")
+KERNEL_ZIMAGE = os.environ.get("KERNEL_ZIMAGE", "")
+FINAL_ZIP = os.environ.get("OUT_ZIP", os.path.join(WORK, "OneUI2-Note3-hlte-Stable-1.3.zip"))
 
 # Target ext4 size: 588800 * 4096 = 2,411,724,800 bytes (2300 MiB)
 # Note 3 hlte system partition is 2,415,919,104 bytes (2304 MiB)
@@ -260,7 +263,16 @@ def debugfs_rm_rf(img, path):
     return cmds
 
 
-def patch_boot_img():
+def _align_up(size, page_size):
+    return ((size + page_size - 1) // page_size) * page_size
+
+
+def _pad_pages(blob, page_size):
+    rem = len(blob) % page_size
+    return blob if rem == 0 else blob + b"\x00" * (page_size - rem)
+
+
+def patch_boot_img(kernel_zimage=None):
     print("\n=== Step 1: Patching hlte boot.img (SELinux permissive) ===", flush=True)
     os.makedirs(OUT_DIR, exist_ok=True)
     with open(HLTE_BOOT, "rb") as f:
@@ -272,6 +284,56 @@ def patch_boot_img():
     enc = cmdline.encode("ascii")
     assert len(enc) < 512, "cmdline too long"
     data[64:576] = enc + b"\x00" * (512 - len(enc))
+
+    if kernel_zimage:
+        orig_ksz, _k_addr, rsz, _r_addr, ssz, _s_addr, _tags_addr, ps, dtsz, osv = struct.unpack_from("<10I", data, 8)
+        assert ps >= 2048 and (ps & (ps - 1)) == 0, f"Unsupported boot.img page size: {ps}"
+        orig_k_off = ps
+        orig_r_off = orig_k_off + _align_up(orig_ksz, ps)
+        orig_s_off = orig_r_off + _align_up(rsz, ps)
+        orig_dt_off = orig_s_off + _align_up(ssz, ps)
+        orig_end_off = orig_dt_off + _align_up(dtsz, ps)
+        assert orig_end_off <= len(data), "Truncated source boot.img"
+
+        ramdisk = bytes(data[orig_r_off : orig_r_off + rsz])
+        second = bytes(data[orig_s_off : orig_s_off + ssz])
+        dt = bytes(data[orig_dt_off : orig_dt_off + dtsz])
+        has_seandroid = bytes(data[orig_end_off : orig_end_off + 16]) == b"SEANDROIDENFORCE"
+
+        with open(kernel_zimage, "rb") as kf:
+            new_k = kf.read()
+        assert len(new_k) >= 64 and struct.unpack_from("<I", new_k, 0x24)[0] == 0x016F2818, (
+            f"Invalid ARM zImage: {kernel_zimage}"
+        )
+
+        hdr = bytearray(data[:ps])
+        struct.pack_into("<I", hdr, 8, len(new_k))
+        h = hashlib.sha1()
+        h.update(new_k)
+        h.update(struct.pack("<I", len(new_k)))
+        h.update(ramdisk)
+        h.update(struct.pack("<I", rsz))
+        h.update(second)
+        h.update(struct.pack("<I", ssz))
+        if dtsz > 0:
+            h.update(dt)
+            h.update(struct.pack("<I", dtsz))
+        hdr[576:608] = h.digest() + b"\x00" * 12
+
+        data = bytearray(
+            bytes(hdr)
+            + _pad_pages(new_k, ps)
+            + _pad_pages(ramdisk, ps)
+            + _pad_pages(second, ps)
+            + _pad_pages(dt, ps)
+            + (b"SEANDROIDENFORCE" if has_seandroid else b"")
+        )
+        print(
+            f"Repacked boot.img with zImage={os.path.basename(kernel_zimage)} "
+            f"(ksz {orig_ksz}->{len(new_k)}, rsz={rsz}, dtsz={dtsz}, osv={hex(osv)}, SEANDROID={int(has_seandroid)})",
+            flush=True,
+        )
+
     out_boot = os.path.join(OUT_DIR, "boot.img")
     with open(out_boot, "wb") as f:
         f.write(data)
@@ -622,6 +684,8 @@ def build_system_img():
             new_lines.append("dalvik.vm.image-dex2oat-threads=2\n")
         elif l.startswith("pm.dexopt.install="):
             new_lines.append("pm.dexopt.install=quicken\n")
+        elif l.startswith("ro.hlteport.version="):
+            new_lines.append(f"ro.hlteport.version={ROM_VERSION.replace(' ', '-')}\n")
         else:
             new_lines.append(l)
     if not has_sys_mainkeys:
@@ -629,6 +693,7 @@ def build_system_img():
     # Performance, 3GB RAM multitasking, and UI latency optimizations for Note 3 (MSM8974, 3GB RAM)
     # Use 2 dex2oat threads + quicken on APK install so sideloading runs cool and completes quickly without hanging
     opt_props = [
+        f"ro.hlteport.version={ROM_VERSION.replace(' ', '-')}\n",
         "ro.build.fingerprint=samsung/j4ltejx/j4lte:10/QP1A.190711.020/J400FXXU9CVF1:user/release-keys\n",
         "debug.sf.latch_unsignaled=1\n",
         "debug.hwui.renderer=opengl\n",
@@ -1907,7 +1972,7 @@ def md5_file(path):
     return h.hexdigest()
 
 
-def package_zip(out_boot, out_sys):
+def package_zip(out_boot, out_sys, kernel_label=None):
     print("\n=== Step 6: Computing MD5s and compressing system.img.gz ===", flush=True)
     boot_size = os.path.getsize(out_boot)
     boot_md5 = md5_file(out_boot)
@@ -1938,6 +2003,7 @@ def package_zip(out_boot, out_sys):
     with open(os.path.join(zip_stage, "META-INF/com/google/android/updater-script"), "w") as f:
         f.write("# dummy (installer is update-binary)\n")
 
+    kernel_ui_line = f'ui_print "   Kernel: {kernel_label}"\n' if kernel_label else ""
     update_binary = f"""#!/sbin/sh
 # TWRP installer: One UI 2.0 (Android 10) for Galaxy Note 3 SM-N9005 (hlte).
 # Based on LineageOS 17.1 hlte kernel/vendor + 32-bit One UI 2.0 system.
@@ -1949,8 +2015,8 @@ md5of() {{ head -c "$2" "$1" | md5sum | cut -d' ' -f1; }}
 
 ui_print "=========================================="
 ui_print " One UI 2.0 for Galaxy Note 3 (SM-N9005)"
-ui_print "              Stable 1.2"
-ui_print "=========================================="
+ui_print "              {ROM_VERSION}"
+{kernel_ui_line}ui_print "=========================================="
 
 BL=$(getprop ro.boot.bootloader)
 DEV=$(getprop ro.product.device)
@@ -2012,7 +2078,103 @@ exit 0
     print(f"SUCCESS! Created {FINAL_ZIP} ({os.path.getsize(FINAL_ZIP) / (1024*1024):.1f} MiB)", flush=True)
 
 
+def repack_system_from_base_zip(base_zip):
+    """Unpack system.img.gz from an existing release ZIP and stamp ro.hlteport.version."""
+    print(f"\n=== Unpacking system.img from {base_zip} ===", flush=True)
+    os.makedirs(OUT_DIR, exist_ok=True)
+    out_sys = os.path.join(OUT_DIR, "system.img")
+    sys_gz = os.path.join(OUT_DIR, "_base_system.img.gz")
+    with zipfile.ZipFile(base_zip, "r") as zf:
+        if not os.path.exists(HLTE_BOOT):
+            os.makedirs(os.path.dirname(HLTE_BOOT), exist_ok=True)
+            with zf.open("boot.img") as src, open(HLTE_BOOT, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+        with zf.open("system.img.gz") as src, open(sys_gz, "wb") as dst:
+            shutil.copyfileobj(src, dst)
+    with open(out_sys, "wb") as out_f:
+        subprocess.run(["gunzip", "-c", sys_gz], stdout=out_f, check=True)
+    os.remove(sys_gz)
+
+    bp_local = os.path.join(OUT_DIR, "system_build.prop")
+    if os.path.exists(bp_local):
+        os.remove(bp_local)
+    subprocess.run(["debugfs", "-R", f"dump /system/build.prop {bp_local}", out_sys], check=True)
+    with open(bp_local, "r", encoding="utf-8", errors="ignore") as f:
+        lines = f.readlines()
+    ver_val = f"ro.hlteport.version={ROM_VERSION.replace(' ', '-')}\n"
+    new_lines = []
+    replaced = False
+    for line in lines:
+        if line.startswith("ro.hlteport.version="):
+            new_lines.append(ver_val)
+            replaced = True
+        else:
+            new_lines.append(line)
+    if not replaced:
+        new_lines.append(ver_val)
+    with open(bp_local, "w", encoding="utf-8", newline="\n") as f:
+        f.writelines(new_lines)
+    res = debugfs_batch(
+        out_sys,
+        [
+            "rm /system/build.prop",
+            f"write {bp_local} /system/build.prop",
+            "sif /system/build.prop mode 0100600",
+            "sif /system/build.prop uid 0",
+            "sif /system/build.prop gid 0",
+        ],
+        write=True,
+    )
+    assert res.returncode == 0, f"debugfs write failed: {res.stderr}"
+    os.remove(bp_local)
+    run(["e2fsck", "-f", "-y", out_sys], check=False)
+    return out_sys
+
+
+def configure_paths(work_dir=None, out_zip=None, kernel_zimage=None, version_label=None, hlte_boot=None):
+    global WORK, S5_IMG, J4_IMG, HLTE_IMG, HLTE_BOOT, OUT_DIR, STAGE_HLTE_VENDOR, STAGE_S5_OVERLAY
+    global FINAL_ZIP, KERNEL_ZIMAGE, ROM_VERSION
+    if work_dir:
+        WORK = os.path.abspath(work_dir)
+        S5_IMG = os.path.join(WORK, "s5/system.img")
+        J4_IMG = os.path.join(WORK, "j4/system.img")
+        HLTE_IMG = os.path.join(WORK, "hlte/system.img")
+        HLTE_BOOT = os.path.join(WORK, "hlte/boot.img")
+        OUT_DIR = os.path.join(WORK, "out")
+        STAGE_HLTE_VENDOR = os.path.join(WORK, "stage_hlte_vendor")
+        STAGE_S5_OVERLAY = os.path.join(WORK, "stage_s5_overlay")
+        if not os.environ.get("OUT_ZIP"):
+            FINAL_ZIP = os.path.join(WORK, "OneUI2-Note3-hlte-Stable-1.3.zip")
+    if hlte_boot:
+        HLTE_BOOT = os.path.abspath(hlte_boot)
+    if out_zip:
+        FINAL_ZIP = os.path.abspath(out_zip)
+    if kernel_zimage is not None:
+        KERNEL_ZIMAGE = kernel_zimage
+    if version_label:
+        ROM_VERSION = version_label
+
+
 if __name__ == "__main__":
-    boot = patch_boot_img()
-    sys_img = build_system_img()
-    package_zip(boot, sys_img)
+    parser = argparse.ArgumentParser(description="Build One UI 2.0 flashable ROM ZIP for Note 3 (hlte).")
+    parser.add_argument("--work-dir", help="Working directory (overrides WORK_DIR)")
+    parser.add_argument("--out-zip", help="Output flashable ZIP path (overrides OUT_ZIP)")
+    parser.add_argument("--hlte-boot", help="Source hlte boot.img path (default: <WORK_DIR>/hlte/boot.img)")
+    parser.add_argument("--kernel-zimage", help="Optional ARM zImage to bake into boot.img (e.g. Nyx-hlte BakaSU)")
+    parser.add_argument("--kernel-label", help="Kernel banner string shown in TWRP installer")
+    parser.add_argument("--version-label", help="Version banner string shown in TWRP installer & ro.hlteport.version")
+    parser.add_argument("--base-zip", help="Optional existing ROM ZIP (e.g. Stable 1.2) to repack with new boot/version")
+    args = parser.parse_args()
+
+    configure_paths(
+        work_dir=args.work_dir,
+        out_zip=args.out_zip,
+        kernel_zimage=args.kernel_zimage or KERNEL_ZIMAGE or None,
+        version_label=args.version_label,
+        hlte_boot=args.hlte_boot,
+    )
+    k_img = KERNEL_ZIMAGE or None
+    k_label = args.kernel_label or ("3.4.113-Nyx-hlte (BakaSU)" if k_img else None)
+    sys_img = repack_system_from_base_zip(args.base_zip) if args.base_zip else build_system_img()
+    boot = patch_boot_img(kernel_zimage=k_img)
+    package_zip(boot, sys_img, kernel_label=k_label)
