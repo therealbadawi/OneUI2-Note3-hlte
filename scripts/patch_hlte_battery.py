@@ -457,7 +457,6 @@ def patch_power_defconfig(kernel_root: str) -> None:
         "CONFIG_MMC_PERF_PROFILING": "# CONFIG_MMC_PERF_PROFILING is not set",
         "CONFIG_MMC_BLOCK_TEST": "# CONFIG_MMC_BLOCK_TEST is not set",
         "CONFIG_KEYS_DEBUG_PROC_KEYS": "# CONFIG_KEYS_DEBUG_PROC_KEYS is not set",
-        "CONFIG_MSM_SMP2P_TEST": "# CONFIG_MSM_SMP2P_TEST is not set",
     }
     update_defconfig(kernel_root, desired)
 
