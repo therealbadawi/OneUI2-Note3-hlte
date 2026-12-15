@@ -539,6 +539,144 @@ def patch_defconfig(kernel_root: str, localversion: str = "-Nyx-hlte") -> None:
     print(f"[ok]   updated BakaSU + localversion ({localversion}) options in {defconfig}")
 
 
+def patch_proc_cmdline_c(kernel_root: str) -> None:
+    """Spoof Knox warranty_bit=0 and verified/locked boot flags in /proc/cmdline for userspace."""
+    cmdline_c = os.path.join(kernel_root, "fs", "proc", "cmdline.c")
+    old = """#include <linux/fs.h>
+#include <linux/init.h>
+#include <linux/proc_fs.h>
+#include <linux/seq_file.h>
+
+static int cmdline_proc_show(struct seq_file *m, void *v)
+{
+\tseq_printf(m, "%s\\n", saved_command_line);
+\treturn 0;
+}
+
+static int cmdline_proc_open(struct inode *inode, struct file *file)
+{
+\treturn single_open(file, cmdline_proc_show, NULL);
+}
+
+static const struct file_operations cmdline_proc_fops = {
+\t.open\t\t= cmdline_proc_open,
+\t.read\t\t= seq_read,
+\t.llseek\t\t= seq_lseek,
+\t.release\t= single_release,
+};
+
+static int __init proc_cmdline_init(void)
+{
+\tproc_create("cmdline", 0, NULL, &cmdline_proc_fops);
+\treturn 0;
+}"""
+    new = """#include <linux/fs.h>
+#include <linux/init.h>
+#include <linux/proc_fs.h>
+#include <linux/seq_file.h>
+#include <linux/string.h>
+#include <asm/setup.h>
+
+static char new_command_line[COMMAND_LINE_SIZE + 256];
+
+static void __init nyx_patch_cmdline_flag(char *buf, size_t bufsz,
+\t\t\t\t\t  const char *key, const char *val,
+\t\t\t\t\t  int append_if_missing)
+{
+\tsize_t key_len = strlen(key);
+\tsize_t val_len = strlen(val);
+\tchar *p = buf;
+\tint found = 0;
+
+\twhile ((p = strstr(p, key)) != NULL) {
+\t\tchar *end;
+\t\tsize_t cur_len, old_val_len, tail_len, new_len;
+
+\t\tif (p != buf && p[-1] != ' ') {
+\t\t\tp += key_len;
+\t\t\tcontinue;
+\t\t}
+
+\t\tfound = 1;
+\t\tend = strchr(p + key_len, ' ');
+\t\tif (!end)
+\t\t\tend = p + strlen(p);
+
+\t\tcur_len = strlen(buf);
+\t\told_val_len = (size_t)(end - (p + key_len));
+\t\ttail_len = strlen(end);
+\t\tnew_len = cur_len - old_val_len + val_len;
+\t\tif (new_len < bufsz) {
+\t\t\tmemmove(p + key_len + val_len, end, tail_len + 1);
+\t\t\tmemcpy(p + key_len, val, val_len);
+\t\t\tp += key_len + val_len;
+\t\t} else {
+\t\t\tp = end;
+\t\t}
+\t}
+
+\tif (!found && append_if_missing) {
+\t\tsize_t cur_len = strlen(buf);
+\t\tsize_t sep = cur_len > 0 ? 1 : 0;
+
+\t\tif (cur_len + sep + key_len + val_len < bufsz) {
+\t\t\tif (sep)
+\t\t\t\tbuf[cur_len++] = ' ';
+\t\t\tmemcpy(buf + cur_len, key, key_len);
+\t\t\tcur_len += key_len;
+\t\t\tmemcpy(buf + cur_len, val, val_len);
+\t\t\tbuf[cur_len + val_len] = '\\0';
+\t\t}
+\t}
+}
+
+static int cmdline_proc_show(struct seq_file *m, void *v)
+{
+\tseq_printf(m, "%s\\n", new_command_line);
+\treturn 0;
+}
+
+static int cmdline_proc_open(struct inode *inode, struct file *file)
+{
+\treturn single_open(file, cmdline_proc_show, NULL);
+}
+
+static const struct file_operations cmdline_proc_fops = {
+\t.open\t\t= cmdline_proc_open,
+\t.read\t\t= seq_read,
+\t.llseek\t\t= seq_lseek,
+\t.release\t= single_release,
+};
+
+static int __init proc_cmdline_init(void)
+{
+\tstrlcpy(new_command_line, saved_command_line, sizeof(new_command_line));
+\tnyx_patch_cmdline_flag(new_command_line, sizeof(new_command_line),
+\t\t\t       "androidboot.warranty_bit=", "0", 1);
+\tnyx_patch_cmdline_flag(new_command_line, sizeof(new_command_line),
+\t\t\t       "warranty_bit=", "0", 0);
+\tnyx_patch_cmdline_flag(new_command_line, sizeof(new_command_line),
+\t\t\t       "androidboot.verifiedbootstate=", "green", 1);
+\tnyx_patch_cmdline_flag(new_command_line, sizeof(new_command_line),
+\t\t\t       "androidboot.flash.locked=", "1", 1);
+\tnyx_patch_cmdline_flag(new_command_line, sizeof(new_command_line),
+\t\t\t       "androidboot.veritymode=", "enforcing", 1);
+\tnyx_patch_cmdline_flag(new_command_line, sizeof(new_command_line),
+\t\t\t       "androidboot.vbmeta.device_state=", "locked", 0);
+\tnyx_patch_cmdline_flag(new_command_line, sizeof(new_command_line),
+\t\t\t       "buildvariant=", "user", 0);
+\tproc_create("cmdline", 0, NULL, &cmdline_proc_fops);
+\treturn 0;
+}"""
+    replace_exact(
+        cmdline_c,
+        old,
+        new,
+        "fs/proc/cmdline.c Knox 0x0 + verified boot spoof",
+        optional_if_present="nyx_patch_cmdline_flag",
+    )
+
+
 def main() -> int:
     argv = []
     i = 1
@@ -569,6 +707,7 @@ def main() -> int:
     patch_sys_c(kernel_root)
     patch_exec_c(kernel_root)
     patch_throne_tracker_c(kernel_root)
+    patch_proc_cmdline_c(kernel_root)
     scripts_dir = os.path.dirname(os.path.abspath(__file__))
     if scripts_dir not in sys.path:
         sys.path.insert(0, scripts_dir)
