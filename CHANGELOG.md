@@ -13,9 +13,21 @@ All notable changes for **One UI 2.0 (Android 10) for Samsung Galaxy Note 3 (`SM
   - Fixed standalone AnyKernel3 boot hang on ARM32 `hlte` by introducing static `-nostdlib` helper [`repack_qcdt_boot.c`](anykernel/tools_src/repack_qcdt_boot.c) (avoiding `magiskboot` GCC 4.9 `zImage` relocator corruption) with 2048-byte sector padding and MD5 read-back verification.
 - **Pre-installed BakaSU Manager System App (`/system/app/BakaSU/`):**
   - Baked `BakaSU_v4.2.0-rc3_35309-armeabi-v7a-release.apk` (`com.resukisu.resukisu`, `versionCode 35309`) directly into `/system/app/BakaSU/BakaSU.apk` (`0644`) with its `armeabi-v7a` native libraries extracted to `/system/app/BakaSU/lib/arm/` (`0755`, keeping `libksud.so` executable for `AppZygotePreload` / `MagicaService`).
-- **Build Tooling & Metadata (`scripts/build_hlte_oneui2.py`, `scripts/patch_hlte_bakasu.py`, `.github/workflows/build-bakasu-kernel.yml`):**
+- **Build Tooling & Metadata (`scripts/build_hlte_oneui2.py`, `scripts/patch_hlte_bakasu.py`, `scripts/patch_hlte_battery.py`, `.github/workflows/build-bakasu-kernel.yml`):**
   - Added `--kernel-zimage`, `--bakasu-apk`, `--kernel-label`, `--version-label`, `--hlte-boot`, `--base-zip`, `--work-dir`, and `--out-zip` CLI options to `scripts/build_hlte_oneui2.py`, along with `ro.hlteport.version=Stable-1.3` stamping in `/system/build.prop` and updated `Stable 1.3` / `3.4.113-Nyx-hlte` TWRP installer UI banners.
   - Added `--localversion` support (with leading-hyphen `argparse` normalization) to `scripts/patch_hlte_bakasu.py` and exported raw `zImage` CI artifacts from `.github/workflows/build-bakasu-kernel.yml`.
+
+### Battery Life & Power Efficiency Optimizations (Kernel + ROM)
+- **Kernel (`Nyx-hlte` via `scripts/patch_hlte_battery.py`):**
+  - **`adreno_idler`** integrated into `drivers/devfreq/governor_msm_adreno_tz.c`: drops Adreno 330 from `200 MHz` down to its lowest `27 MHz` OPP (`bus-freq = <0>`) after sustained low GPU workload (`idlewait=20`, `idleworkload=5000`, `downdifferential=20`), resetting immediately on load/suspend with zero gaming stutter.
+  - **Boeffla Wakelock Blocker (`1.1.0-nyx`)** in `drivers/base/power/wakeup.c`: adds IRQ-safe sysfs wakelock filtering (`/sys/class/misc/boeffla_wakelock_blocker/wakelock_blocker`).
+  - **Broadcom `bcmdhd` (`BCM4339`) Wi-Fi Power Tuning:** reduced `DHD_PACKET_TIMEOUT_MS` `500 → 250 ms` (`dhd.h`), stripped `DHD_TRACE_WAKE_LOCK` / `DHD_ENABLE_BIGDATA_LOGGING` / `DHD_8021X_DUMP`, and enabled `CUSTOM_BCN_TIMEOUT_IN_SUSPEND=10` & `CUSTOM_ROAM_TIME_THRESH_IN_SUSPEND=6000` (`Makefile`).
+  - **Defconfig Efficiency & Cleanup (`lineage_hlte_bcm2079x_defconfig`):** switched default TCP congestion control to **Westwood+** (`CONFIG_DEFAULT_WESTWOOD=y`), default I/O scheduler to **`row`** (`CONFIG_DEFAULT_ROW=y`), default CPU governor to **`interactive`**, enabled `CONFIG_PM_WAKELOCKS_GC=y`, and disabled unnecessary debug/test bloat (`SCHED_DEBUG`, `DEBUG_GPIO`, `GPIO_QPNP_PIN_DEBUG`, `SCSI_LOGGING`, `MMC_PERF_PROFILING`, `MMC_BLOCK_TEST`, `KEYS_DEBUG_PROC_KEYS`).
+- **ROM (`scripts/build_hlte_oneui2.py` shared for full build & `--base-zip`):**
+  - **Wi-Fi Standby Fix & Radio Scan Cleanup (`hlte_spen_init.sh`):** re-enabled `wifi_suspend_optimizations_enabled=1` (allowing `bcmdhd` unicast packet filtering and `bcn_li_dtim=3` while keeping `wifi_sleep_policy=2`), disabled `wifi_scan_always_enabled` & `ble_scan_always_enabled`, and bumped guard property `persist.hlte.wifi_sleep_fix=2`.
+  - **Faster Android 10 Deep Doze (`hlte_spen_init.sh`):** tuned `device_idle_constants` (`light_after_inactive_to=120000`, `inactive_to=300000`, `sensing_to=60000`, `locating_to=15000`, `motion_inactive_to=180000`, `idle_after_inactive_to=180000`, `quick_doze_delay_to=60000`, guarded by `persist.hlte.doze_tune=1`).
+  - **Eliminated `init.qcom.rc` Overwrite & Tuned `hlte-tweaks.rc`:** updated `/system/vendor/etc/init/hw/init.qcom.rc` so Qualcomm stock defaults (`1.49 GHz` boost, `io_is_busy=1`, `timer_rate=20000`) no longer race against `hlte-tweaks.rc`; aligned both + added `init.svc.mpdecision=running` trigger with `hispeed_freq=960000`, `input_boost_freq=960000`, `sync_threshold=960000`, `timer_rate=50000`, `timer_slack=120000`, `dirty_writeback_centisecs=3000`, `dirty_expire_centisecs=1000`, `laptop_mode=2`, `scheduler=row`, `westwood` TCP, and explicit `adreno_idler` params.
+  - **Background Daemon Reduction (`build.prop`):** added `ro.iorapd.enable=false` and `persist.traced.enable=0` to stop unused readahead/Perfetto trace daemons.
 
 ## Stable 1.2 (2026-12-14)
 

@@ -25,16 +25,16 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 
 - **XDA Forums Thread:** [One UI 2.0 for Samsung Galaxy Note 3 LTE (`hlte` / `SM-N9005`)](https://xdaforums.com/t/rom-10-one-ui-2-0-hlte-sm-n9005-one-ui-2-0-stable-1-1-for-samsung-galaxy-note-3-lte.4812634/)
 
-**Checksums (`OneUI2-Note3-hlte-Stable-1.3.zip`, `1170.24 MiB`):**
-- **MD5:** `64532457b5ec5ad21a1f97202abb43bc`
-- **SHA-256:** `85aa6a2614de2d06da0e9250066263abddf3a3b6bf804a71b97b855891f3ea0e`
+**Checksums (`OneUI2-Note3-hlte-Stable-1.3.zip`, `1170.22 MiB`):**
+- **MD5:** `f6c8ecd02af12fb0905d61544c0b4315`
+- **SHA-256:** `992a6b297accdcd024ca52c4201bd353529d901a70be71e4ff9c0c13fbdf7046`
 
 ### Built-in & Standalone Kernel — `Nyx-hlte` (BakaSU / ReSukiSU)
 
-- **Baked into Stable 1.3** (`3.4.113-Nyx-hlte`, `badawi@hlte`, with **BakaSU Manager v4.2.0-rc3 (`35309`) pre-installed as a system app** under `/system/app/BakaSU/`) and also available as a standalone TWRP add-on ZIP (`8.10 MiB`, for upgrading **Stable 1.2** without re-flashing `/system`): [OneUI2-Note3-hlte-BakaSU-Kernel.zip](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/download/bakasu-kernel/OneUI2-Note3-hlte-BakaSU-Kernel.zip) ([Release `bakasu-kernel`](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/bakasu-kernel))
-  - **MD5:** `e7daaf3473b5c6ed894ccaf61f05a89f`
-  - **SHA-256:** `ea2f7d7c5d08251e1e764c28468fe97936260fb7a97471c25257dfcc33cc80e6`
-- Built via GitHub Actions from `LineageOS/android_kernel_samsung_msm8974` (`lineage-17.1`, `3.4.113-Nyx-hlte`) with [Baka-SU/BakaSU](https://github.com/Baka-SU/BakaSU) manual hooks (`CONFIG_KSU_MANUAL_HOOK=y`, `CONFIG_KSU_MULTI_MANAGER_SUPPORT=y`) plus `throne_tracker.c` `/system/app/BakaSU/BakaSU.apk` fallback support.
+- **Baked into Stable 1.3** (`3.4.113-Nyx-hlte`, `badawi@hlte`, with **BakaSU Manager v4.2.0-rc3 (`35309`) pre-installed as a system app** under `/system/app/BakaSU/`) and also available as a standalone TWRP add-on ZIP (`8.08 MiB`, for upgrading **Stable 1.2** without re-flashing `/system`): [OneUI2-Note3-hlte-BakaSU-Kernel.zip](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/download/bakasu-kernel/OneUI2-Note3-hlte-BakaSU-Kernel.zip) ([Release `bakasu-kernel`](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/bakasu-kernel))
+  - **MD5:** `5022730f27061a7f65dcc3dffa2a1ac7`
+  - **SHA-256:** `9a40e6d9202dcebf904a57d4b5914b018d3e749c59471a7f88068d1920328fe`
+- Built via GitHub Actions from `LineageOS/android_kernel_samsung_msm8974` (`lineage-17.1`, `3.4.113-Nyx-hlte`) with [Baka-SU/BakaSU](https://github.com/Baka-SU/BakaSU) manual hooks (`CONFIG_KSU_MANUAL_HOOK=y`, `CONFIG_KSU_MULTI_MANAGER_SUPPORT=y`), `throne_tracker.c` `/system/app/BakaSU/BakaSU.apk` fallback support, **`adreno_idler`** (`27 MHz` idle), **Boeffla Wakelock Blocker (`1.1.0-nyx`)**, **`bcmdhd` Wi-Fi power optimizations**, **Westwood+ TCP**, **`row` default I/O**, **`PM_WAKELOCKS_GC`**, and stripped kernel debug bloat.
 - **Root Manager:** **BakaSU (`35309`, `armeabi-v7a`)** works out of the box on **Stable 1.3** (survives factory reset). Standalone kernel users on **Stable 1.2** should install a matching `35309+` `armeabi-v7a` manager APK from [Baka-SU/BakaSU Actions (`Build Manager`)](https://github.com/Baka-SU/BakaSU/actions/workflows/build-manager.yml) — older `35171` / `34996` APKs report *"Manager update required"*. *(For modules on Linux 3.4, install a Magic Mount metamodule since kernel `overlayfs` is absent.)*
 
 ---
@@ -44,7 +44,7 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 - **Core Hardware, Security & Connectivity**
   - Calls, SMS, 4G LTE mobile data, IMEI, Bluetooth, GPS, and sensors working out of the box
   - **Lockscreen PIN / Pattern / Password** working cleanly across reboots via pure software Keymaster 3.0 (`security_level=SOFTWARE`, legacy `keystore.msm8974.so` Keymaster 0.3 removed)
-  - Wi-Fi stays connected with screen off, real hardware Wi-Fi MAC address in **About phone → Status**, faster Wi-Fi/Bluetooth toggle response, and default `GB` (channels 1–13 & 5 GHz) regulatory domain when no SIM card is inserted
+  - Wi-Fi stays connected with screen off **with hardware suspend power optimizations enabled (`wifi_suspend_optimizations_enabled=1`, `bcn_li_dtim=3`, unicast packet filtering, reduced 250 ms RX/ctrl wakelock hold, `wifi_scan_always_enabled=0`)**, real hardware Wi-Fi MAC address in **About phone → Status**, faster Wi-Fi/Bluetooth toggle response, and default `GB` (channels 1–13 & 5 GHz) regulatory domain when no SIM card is inserted
   - Persistent date & time across reboots via native Qualcomm `hlte_timekeep` (`libtime_genoff.so` + RTC offset backup)
   - Dialer secret codes (`*#06#`, `*#0*#`, `*#1234#`, `*#0011#`, `*#0228#`, `*#232338#`, `*#232339#`) working out of the box (`/system/etc/sm-n9005_keystrings.dat`)
 - **Camera (13MP Sony IMX135), Photo Editor & Flashlight**
@@ -61,11 +61,11 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
     - Capacitive backlight master switch, timeout (`1.5s`, `3s`, `6s`, `10s`, or `Don't turn off` while screen is on), illuminate only when buttons are pressed, and S Pen tap backlight toggle
     - Quick launch Camera (`Off`, `Double press · Home button`, `Double press · Power button`)
     - Answer call with Home button, End call with Power button, Prevent ringing (`Power + Vol Up`), and Touch interactions vibration
-- **Device Care, Battery Usage, Thermals & Polish**
+- **Device Care, Battery Life, Thermals & Polish**
   - Full **Device Care → Battery usage** working with real **Screen on time**, hourly & 7-day graphs, per-app battery drain stats, and **Sleeping apps (MARs)** via a custom Power-only Snapdragon-safe `SamsungDeviceHealthManagerService` (`SDHMS`, including `sendCommand` null-safety) + untouched stock `SmartManager_v5` (zero Exynos thermal/DVFS throttling, zero SSRM warnings)
   - **Dual Messenger** restored and unlocked for **all user-installed apps**
   - Unsupported fingerprint setup options cleanly removed
-  - **Fast APK sideloading & cooler daily thermals:** dynamic Snapdragon `SS` thermal control (`thermal-engine-8974.conf`: 68 °C CPU / 70 °C POPMEM / 75 °C GPU + 115 °C monitor), tuned MSM8974 `interactive` governor & storage I/O (`go_hispeed_load 95`, `hispeed_freq 1.04 GHz`, `timer_slack 80000`, `cpu_boost` `1.19 GHz` / `30 ms`, eMMC/SD read-ahead & `iostats=0`), `quicken` install dexopt with 2 `dex2oat` threads (prevents APK sideloading hangs & heat spikes), 1 GB ZRAM swap, and idle loop fixes (`EpdgService` removed, non-empty `cscfeature.xml` stub, `SatsService` & SDP `DaemonConnector` early-return patches, plus 3s first-boot AOT breather)
+  - **Battery & Thermal Optimizations (`Nyx-hlte` + ROM):** Adreno 330 drops cleanly to `27 MHz` during UI/compositor idle (`adreno_idler`), Boeffla Wakelock Blocker (`1.1.0-nyx`), tightened Android 10 Deep Doze timings (`device_idle_constants`), background Wi-Fi/BLE scanning disabled (`0`), `iorapd`/`traced` daemons disabled, `init.qcom.rc` + `hlte-tweaks.rc` aligned (`hispeed_freq` & `input_boost_freq` `960 MHz`, `timer_rate 50000`, `timer_slack 120000`, `laptop_mode 2`, `dirty_writeback_centisecs 3000`, `row` I/O, `westwood` TCP), dynamic Snapdragon `SS` thermal control (`thermal-engine-8974.conf`: 68 °C CPU / 70 °C POPMEM / 75 °C GPU + 115 °C monitor), `quicken` install dexopt with 2 `dex2oat` threads, 1 GB ZRAM swap, and idle loop fixes (`EpdgService` removed, `cscfeature.xml` stub, `SatsService` & SDP patches)
 
 ---
 
@@ -90,7 +90,7 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 
 > [!IMPORTANT]
 > 1. **Install the Nordic `CP` + `BL` first** (see [Prerequisites](#️-prerequisites--nordic-nee-modem-cp--bootloader-bl-required) above).
-> 2. Make a full TWRP backup of your current ROM and EFS before flashing. This ROM is built for **`SM-N9005` (`hlte`)** with a >= 2.3 GiB `/system` partition (image size is `2162 MiB`).
+> 2. Make a full TWRP backup of your current ROM and EFS before flashing. This ROM is built for **`SM-N9005` (`hlte`)** with a >= 2.3 GiB `/system` partition (image size is `2176 MiB`).
 
 ### Clean Flash (Recommended from another ROM)
 1. Flash the **Nordic `CP` + `BL`** with Odin (see Prerequisites).
@@ -99,7 +99,7 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 4. Flash `OneUI2-Note3-hlte-Stable-1.3.zip`.
 5. Reboot to System (first boot takes ~3–5 minutes).
 
-### Dirty Flash (Upgrading from Stable 1.0 / 1.1 / Beta 8)
+### Dirty Flash (Upgrading from Stable 1.0 / 1.1 / 1.2 / Beta 8)
 1. Make sure you are already on the **Nordic `CP` + `BL`**.
 2. Boot into **TWRP Recovery**.
 3. Flash `OneUI2-Note3-hlte-Stable-1.3.zip`.
@@ -113,7 +113,7 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 ├── README.md                                  # Project overview, download & installation guide
 ├── CHANGELOG.md                               # Full changelog from Beta series to Stable 1.3
 ├── .github/workflows/
-│   └── build-bakasu-kernel.yml                # GitHub Actions CI for optional BakaSU hlte kernel
+│   └── build-bakasu-kernel.yml                # GitHub Actions CI for Nyx-hlte BakaSU kernel
 ├── anykernel/
 │   ├── README.md
 │   ├── anykernel.sh                           # AnyKernel3 zImage-only flasher config for hlte
@@ -132,7 +132,8 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 └── scripts/
     ├── README.md
     ├── build_hlte_oneui2.py                   # Reproducible ext4 image patcher & flashable zip builder
-    └── patch_hlte_bakasu.py                   # BakaSU (ReSukiSU) manual-hook kernel patcher
+    ├── patch_hlte_bakasu.py                   # BakaSU (ReSukiSU) manual-hook kernel patcher
+    └── patch_hlte_battery.py                  # Nyx-hlte power/efficiency kernel patcher
 ```
 
 ---

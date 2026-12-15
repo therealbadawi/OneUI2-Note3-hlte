@@ -708,6 +708,8 @@ def build_system_img():
         "ro.sys.fw.bg_apps_limit=32\n",
         "persist.timed.enable=true\n",
         "ro.csc.countryiso_code=GB\n",
+        "ro.iorapd.enable=false\n",
+        "persist.traced.enable=0\n",
     ]
     existing_text = "".join(new_lines)
     for p in opt_props:
@@ -784,68 +786,7 @@ def build_system_img():
 
     # Add balanced Note 3 (MSM8974) kernel, VM/ZRAM, eMMC I/O, and TCP tweaks
     # Preserves mpdecision CPU core sleep and 200 MHz Adreno 330 GPU idle!
-    tweaks_rc_local = os.path.join(WORK, "hlte-tweaks.rc")
-    with open(tweaks_rc_local, "w", encoding="utf-8", newline="\n") as f:
-        f.write(
-            "# Note 3 (hlte / MSM8974) early RGB LED permissions & balanced One UI 2.0 kernel tweaks\n"
-            "# Preserves mpdecision CPU core hotplugging (sleep) and 200 MHz GPU idle\n"
-            "on post-fs-data\n"
-            "    # Ensure RGB LED sysfs nodes are writable by system BEFORE class hal starts ISehLight@3.0\n"
-            "    chown system system /sys/class/sec/led/led_r\n"
-            "    chown system system /sys/class/sec/led/led_g\n"
-            "    chown system system /sys/class/sec/led/led_b\n"
-            "    chown system system /sys/class/sec/led/led_pattern\n"
-            "    chown system system /sys/class/sec/led/led_blink\n"
-            "    chown system system /sys/class/sec/led/led_lowpower\n"
-            "    chmod 0664 /sys/class/sec/led/led_r\n"
-            "    chmod 0664 /sys/class/sec/led/led_g\n"
-            "    chmod 0664 /sys/class/sec/led/led_b\n"
-            "    chmod 0664 /sys/class/sec/led/led_pattern\n"
-            "    chmod 0664 /sys/class/sec/led/led_blink\n"
-            "    chmod 0664 /sys/class/sec/led/led_lowpower\n"
-            "    # Live config directory watched via inotify by /system/bin/s5port_keylight\n"
-            "    mkdir /data/misc/hlte_buttons 0777 root root\n"
-            "    chmod 0777 /data/misc/hlte_buttons\n"
-            "\n"
-            "on boot\n"
-            "    # Clear any bootloader/kernel blue breathing boot LED cleanly\n"
-            "    write /sys/class/sec/led/led_pattern 0\n"
-            "\n"
-            "on property:sys.boot_completed=1\n"
-            "    # Interactive CPU governor: cooler & snappy profile (adopts LOLZ-V18 hold/slack timings while idling at 300 MHz)\n"
-            "    write /sys/devices/system/cpu/cpufreq/interactive/go_hispeed_load 95\n"
-            "    write /sys/devices/system/cpu/cpufreq/interactive/hispeed_freq 1036800\n"
-            "    write /sys/devices/system/cpu/cpufreq/interactive/target_loads \"85 1036800:88 1190400:90 1497600:94 1728000:96 1958400:98\"\n"
-            "    write /sys/devices/system/cpu/cpufreq/interactive/above_hispeed_delay \"20000 1190400:60000 1728000:74000 1958400:82000 2265600:120000\"\n"
-            "    write /sys/devices/system/cpu/cpufreq/interactive/min_sample_time 40000\n"
-            "    write /sys/devices/system/cpu/cpufreq/interactive/timer_rate 40000\n"
-            "    write /sys/devices/system/cpu/cpufreq/interactive/timer_slack 80000\n"
-            "    write /sys/devices/system/cpu/cpufreq/interactive/io_is_busy 0\n"
-            "    write /sys/module/cpu_boost/parameters/boost_ms 0\n"
-            "    write /sys/module/cpu_boost/parameters/sync_threshold 1190400\n"
-            "    write /sys/module/cpu_boost/parameters/input_boost_freq 1190400\n"
-            "    write /sys/module/cpu_boost/parameters/input_boost_ms 30\n"
-            "\n"
-            "    # VM & 1 GB ZRAM tuning (optimal for 3 GB RAM + ZRAM)\n"
-            "    write /proc/sys/vm/swappiness 100\n"
-            "    write /proc/sys/vm/page-cluster 0\n"
-            "    write /proc/sys/vm/vfs_cache_pressure 80\n"
-            "    write /proc/sys/vm/dirty_background_ratio 5\n"
-            "    write /proc/sys/vm/dirty_ratio 15\n"
-            "    write /proc/sys/vm/stat_interval 10\n"
-            "\n"
-            "    # eMMC & microSD storage I/O tuning (keeps ROW scheduler, adopts LOLZ-V18 read-ahead & iostats=0)\n"
-            "    write /sys/block/mmcblk0/queue/read_ahead_kb 512\n"
-            "    write /sys/block/mmcblk0/queue/add_random 0\n"
-            "    write /sys/block/mmcblk0/queue/iostats 0\n"
-            "    write /sys/block/mmcblk1/queue/read_ahead_kb 1024\n"
-            "    write /sys/block/mmcblk1/queue/add_random 0\n"
-            "    write /sys/block/mmcblk1/queue/iostats 0\n"
-            "\n"
-            "    # TCP responsiveness\n"
-            "    write /proc/sys/net/ipv4/tcp_fastopen 3\n"
-            "    write /proc/sys/net/ipv4/tcp_ecn 1\n"
-        )
+    tweaks_rc_local = write_hlte_tweaks_rc(os.path.join(WORK, "hlte-tweaks.rc"))
     add_cmds.extend([
         f"write {tweaks_rc_local} /system/etc/init/hlte-tweaks.rc",
         "sif /system/etc/init/hlte-tweaks.rc mode 0100644",
@@ -948,15 +889,8 @@ def build_system_img():
             "        setprop persist.hlte.spen_init 1\n"
             "    fi\n"
             "fi\n"
-            'if [ "$(getprop persist.hlte.wifi_sleep_fix)" != "1" ]; then\n'
-            "    if settings put global wifi_sleep_policy 2 && \\\n"
-            "       settings put global wifi_suspend_optimizations_enabled 0 && \\\n"
-            "       settings put secure wifi_adps_enable 0 && \\\n"
-            "       settings put global sem_auto_wifi_control_enabled 0; then\n"
-            "        setprop persist.hlte.wifi_sleep_fix 1\n"
-            "    fi\n"
-            "fi\n"
-            'if [ "$(getprop persist.hlte.led_init)" != "1" ]; then\n'
+            + HLTE_POWER_INIT_SH
+            + 'if [ "$(getprop persist.hlte.led_init)" != "1" ]; then\n'
             "    if settings put system led_indicator_charing 1 && \\\n"
             "       settings put system led_indicator_low_battery 1 && \\\n"
             "       settings put system led_indicator_missed_event 1 && \\\n"
@@ -1749,9 +1683,10 @@ def build_system_img():
                 "    mkdir /data/vendor/conn 0770 wifi wifi\n",
                 1,
             )
+        iq_txt = patch_init_qcom_rc_power_text(iq_txt)
         with open(iq_rc, "w", encoding="utf-8", newline="\n") as f:
             f.write(iq_txt)
-        print("Patched init.qcom.rc (ISupplicant@1.2 + ISehSupplicant@2.0 + /data/vendor/conn)", flush=True)
+        print("Patched init.qcom.rc (ISupplicant@1.2 + ISehSupplicant@2.0 + /data/vendor/conn + power)", flush=True)
 
     # Reduce verbose Samsung Bluetooth trace logging in /system/etc/bluetooth/bt_stack.conf
     bt_conf_local = os.path.join(WORK, "bt_stack.conf")
@@ -2154,8 +2089,216 @@ exit 0
     print(f"SUCCESS! Created {FINAL_ZIP} ({os.path.getsize(FINAL_ZIP) / (1024*1024):.1f} MiB)", flush=True)
 
 
+HLTE_TWEAKS_RC_CONTENT = (
+    "# Note 3 (hlte / MSM8974) early RGB LED permissions & Nyx-hlte balanced battery tweaks\n"
+    "# Preserves mpdecision CPU core hotplugging (sleep) and 27 MHz Adreno Idler GPU idle\n"
+    "on post-fs-data\n"
+    "    # Ensure RGB LED sysfs nodes are writable by system BEFORE class hal starts ISehLight@3.0\n"
+    "    chown system system /sys/class/sec/led/led_r\n"
+    "    chown system system /sys/class/sec/led/led_g\n"
+    "    chown system system /sys/class/sec/led/led_b\n"
+    "    chown system system /sys/class/sec/led/led_pattern\n"
+    "    chown system system /sys/class/sec/led/led_blink\n"
+    "    chown system system /sys/class/sec/led/led_lowpower\n"
+    "    chmod 0664 /sys/class/sec/led/led_r\n"
+    "    chmod 0664 /sys/class/sec/led/led_g\n"
+    "    chmod 0664 /sys/class/sec/led/led_b\n"
+    "    chmod 0664 /sys/class/sec/led/led_pattern\n"
+    "    chmod 0664 /sys/class/sec/led/led_blink\n"
+    "    chmod 0664 /sys/class/sec/led/led_lowpower\n"
+    "    # Live config directory watched via inotify by /system/bin/s5port_keylight\n"
+    "    mkdir /data/misc/hlte_buttons 0777 root root\n"
+    "    chmod 0777 /data/misc/hlte_buttons\n"
+    "\n"
+    "on boot\n"
+    "    # Clear any bootloader/kernel blue breathing boot LED cleanly\n"
+    "    write /sys/class/sec/led/led_pattern 0\n"
+    "\n"
+    "on property:sys.boot_completed=1\n"
+    "    # Interactive CPU governor: cool & battery-efficient profile idling at 300 MHz\n"
+    "    write /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor \"interactive\"\n"
+    "    write /sys/devices/system/cpu/cpu1/cpufreq/scaling_governor \"interactive\"\n"
+    "    write /sys/devices/system/cpu/cpu2/cpufreq/scaling_governor \"interactive\"\n"
+    "    write /sys/devices/system/cpu/cpu3/cpufreq/scaling_governor \"interactive\"\n"
+    "    write /sys/devices/system/cpu/cpufreq/interactive/go_hispeed_load 95\n"
+    "    write /sys/devices/system/cpu/cpufreq/interactive/hispeed_freq 960000\n"
+    "    write /sys/devices/system/cpu/cpufreq/interactive/target_loads \"85 960000:88 1190400:90 1497600:94 1728000:96 1958400:98\"\n"
+    "    write /sys/devices/system/cpu/cpufreq/interactive/above_hispeed_delay \"20000 1190400:60000 1728000:74000 1958400:82000 2265600:120000\"\n"
+    "    write /sys/devices/system/cpu/cpufreq/interactive/min_sample_time 40000\n"
+    "    write /sys/devices/system/cpu/cpufreq/interactive/timer_rate 50000\n"
+    "    write /sys/devices/system/cpu/cpufreq/interactive/timer_slack 120000\n"
+    "    write /sys/devices/system/cpu/cpufreq/interactive/io_is_busy 0\n"
+    "    write /sys/module/cpu_boost/parameters/boost_ms 0\n"
+    "    write /sys/module/cpu_boost/parameters/sync_threshold 960000\n"
+    "    write /sys/module/cpu_boost/parameters/input_boost_freq 960000\n"
+    "    write /sys/module/cpu_boost/parameters/input_boost_ms 30\n"
+    "\n"
+    "    # Adreno Idler: drop Adreno 330 to 27 MHz during sustained light UI/idle\n"
+    "    write /sys/module/governor_msm_adreno_tz/parameters/adreno_idler_active 1\n"
+    "    write /sys/module/governor_msm_adreno_tz/parameters/adreno_idler_downdifferential 20\n"
+    "    write /sys/module/governor_msm_adreno_tz/parameters/adreno_idler_idlewait 20\n"
+    "    write /sys/module/governor_msm_adreno_tz/parameters/adreno_idler_idleworkload 5000\n"
+    "\n"
+    "    # VM, 1 GB ZRAM, and reduced writeback wakeups (laptop_mode + 30s dirty flush)\n"
+    "    write /proc/sys/vm/swappiness 100\n"
+    "    write /proc/sys/vm/page-cluster 0\n"
+    "    write /proc/sys/vm/vfs_cache_pressure 80\n"
+    "    write /proc/sys/vm/dirty_background_ratio 5\n"
+    "    write /proc/sys/vm/dirty_ratio 15\n"
+    "    write /proc/sys/vm/dirty_writeback_centisecs 3000\n"
+    "    write /proc/sys/vm/dirty_expire_centisecs 1000\n"
+    "    write /proc/sys/vm/laptop_mode 2\n"
+    "    write /proc/sys/vm/stat_interval 10\n"
+    "\n"
+    "    # eMMC & microSD storage I/O tuning (ROW scheduler + low overhead)\n"
+    "    write /sys/block/mmcblk0/queue/scheduler row\n"
+    "    write /sys/block/mmcblk0/queue/read_ahead_kb 512\n"
+    "    write /sys/block/mmcblk0/queue/add_random 0\n"
+    "    write /sys/block/mmcblk0/queue/iostats 0\n"
+    "    write /sys/block/mmcblk1/queue/scheduler row\n"
+    "    write /sys/block/mmcblk1/queue/read_ahead_kb 1024\n"
+    "    write /sys/block/mmcblk1/queue/add_random 0\n"
+    "    write /sys/block/mmcblk1/queue/iostats 0\n"
+    "\n"
+    "    # TCP congestion (Westwood+ for wireless links) & responsiveness\n"
+    "    write /proc/sys/net/ipv4/tcp_congestion_control westwood\n"
+    "    write /proc/sys/net/ipv4/tcp_fastopen 3\n"
+    "    write /proc/sys/net/ipv4/tcp_ecn 1\n"
+    "\n"
+    "on property:init.svc.mpdecision=running\n"
+    "    # Re-apply interactive & cpu_boost profile after mpdecision brings hotplug up\n"
+    "    write /sys/devices/system/cpu/cpufreq/interactive/go_hispeed_load 95\n"
+    "    write /sys/devices/system/cpu/cpufreq/interactive/hispeed_freq 960000\n"
+    "    write /sys/devices/system/cpu/cpufreq/interactive/target_loads \"85 960000:88 1190400:90 1497600:94 1728000:96 1958400:98\"\n"
+    "    write /sys/devices/system/cpu/cpufreq/interactive/above_hispeed_delay \"20000 1190400:60000 1728000:74000 1958400:82000 2265600:120000\"\n"
+    "    write /sys/devices/system/cpu/cpufreq/interactive/min_sample_time 40000\n"
+    "    write /sys/devices/system/cpu/cpufreq/interactive/timer_rate 50000\n"
+    "    write /sys/devices/system/cpu/cpufreq/interactive/timer_slack 120000\n"
+    "    write /sys/devices/system/cpu/cpufreq/interactive/io_is_busy 0\n"
+    "    write /sys/module/cpu_boost/parameters/boost_ms 0\n"
+    "    write /sys/module/cpu_boost/parameters/sync_threshold 960000\n"
+    "    write /sys/module/cpu_boost/parameters/input_boost_freq 960000\n"
+    "    write /sys/module/cpu_boost/parameters/input_boost_ms 30\n"
+)
+
+HLTE_POWER_INIT_SH = (
+    "# BEGIN_HLTE_POWER_TWEAKS\n"
+    'if [ "$(getprop persist.hlte.wifi_sleep_fix)" != "2" ]; then\n'
+    "    if settings put global wifi_sleep_policy 2 && \\\n"
+    "       settings put global wifi_suspend_optimizations_enabled 1 && \\\n"
+    "       settings put secure wifi_adps_enable 0 && \\\n"
+    "       settings put global sem_auto_wifi_control_enabled 0 && \\\n"
+    "       settings put global wifi_scan_always_enabled 0 && \\\n"
+    "       settings put global ble_scan_always_enabled 0; then\n"
+    "        setprop persist.hlte.wifi_sleep_fix 2\n"
+    "    fi\n"
+    "fi\n"
+    'if [ "$(getprop persist.hlte.doze_tune)" != "1" ]; then\n'
+    '    if settings put global device_idle_constants "light_after_inactive_to=120000,light_pre_idle_to=180000,light_idle_to=300000,light_max_idle_to=900000,inactive_to=300000,sensing_to=60000,locating_to=15000,motion_inactive_to=180000,idle_after_inactive_to=180000,quick_doze_delay_to=60000"; then\n'
+    "        setprop persist.hlte.doze_tune 1\n"
+    "    fi\n"
+    "fi\n"
+    "# END_HLTE_POWER_TWEAKS\n"
+)
+
+
+def write_hlte_tweaks_rc(dst_path):
+    """Write balanced /system/etc/init/hlte-tweaks.rc with LF line endings."""
+    with open(dst_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(HLTE_TWEAKS_RC_CONTENT)
+    return dst_path
+
+
+def patch_spen_init_power_text(txt):
+    """Upgrade Wi-Fi suspend/scan & Doze power settings inside hlte_spen_init.sh."""
+    marked = re.compile(r"# BEGIN_HLTE_POWER_TWEAKS\n.*?# END_HLTE_POWER_TWEAKS\n", re.S)
+    if marked.search(txt):
+        new_txt, n = marked.subn(HLTE_POWER_INIT_SH, txt, count=1)
+        assert n == 1
+        return new_txt
+    old_v1 = (
+        'if [ "$(getprop persist.hlte.wifi_sleep_fix)" != "1" ]; then\n'
+        "    if settings put global wifi_sleep_policy 2 && \\\n"
+        "       settings put global wifi_suspend_optimizations_enabled 0 && \\\n"
+        "       settings put secure wifi_adps_enable 0 && \\\n"
+        "       settings put global sem_auto_wifi_control_enabled 0; then\n"
+        "        setprop persist.hlte.wifi_sleep_fix 1\n"
+        "    fi\n"
+        "fi\n"
+    )
+    assert old_v1 in txt, "Expected v1 wifi_sleep_fix block in hlte_spen_init.sh"
+    return txt.replace(old_v1, HLTE_POWER_INIT_SH, 1)
+
+
+def patch_init_qcom_rc_power_text(iq_txt):
+    """Align vendor init.qcom.rc interactive and cpu_boost defaults with Nyx-hlte battery profile."""
+    old_inter = (
+        '    write /sys/devices/system/cpu/cpufreq/interactive/above_hispeed_delay "19000 1400000:39000 1700000:19000"\n'
+        "    write /sys/devices/system/cpu/cpufreq/interactive/go_hispeed_load 99\n"
+        '    write /sys/devices/system/cpu/cpufreq/interactive/target_loads "85 1500000:90 1800000:70"\n'
+        "    write /sys/devices/system/cpu/cpufreq/interactive/min_sample_time 39000\n"
+        "    write /sys/devices/system/cpu/cpufreq/interactive/timer_rate 20000\n"
+        "    write /sys/devices/system/cpu/cpufreq/interactive/timer_slack 30000\n"
+        "    write /sys/devices/system/cpu/cpufreq/interactive/hispeed_freq 1190400\n"
+        "    write /sys/devices/system/cpu/cpufreq/interactive/io_is_busy 1\n"
+    )
+    new_inter = (
+        '    write /sys/devices/system/cpu/cpufreq/interactive/above_hispeed_delay "20000 1190400:60000 1728000:74000 1958400:82000 2265600:120000"\n'
+        "    write /sys/devices/system/cpu/cpufreq/interactive/go_hispeed_load 95\n"
+        '    write /sys/devices/system/cpu/cpufreq/interactive/target_loads "85 960000:88 1190400:90 1497600:94 1728000:96 1958400:98"\n'
+        "    write /sys/devices/system/cpu/cpufreq/interactive/min_sample_time 40000\n"
+        "    write /sys/devices/system/cpu/cpufreq/interactive/timer_rate 50000\n"
+        "    write /sys/devices/system/cpu/cpufreq/interactive/timer_slack 120000\n"
+        "    write /sys/devices/system/cpu/cpufreq/interactive/hispeed_freq 960000\n"
+        "    write /sys/devices/system/cpu/cpufreq/interactive/io_is_busy 0\n"
+    )
+    old_boost = (
+        "    # Configure the cpu-boost module\n"
+        "    write /sys/module/cpu_boost/parameters/boost_ms 10\n"
+        "    write /sys/module/cpu_boost/parameters/sync_threshold 1728000\n"
+        "    write /sys/module/cpu_boost/parameters/input_boost_freq 1497600\n"
+        "    write /sys/module/cpu_boost/parameters/input_boost_ms 40\n"
+    )
+    new_boost = (
+        "    # Configure the cpu-boost module\n"
+        "    write /sys/module/cpu_boost/parameters/boost_ms 0\n"
+        "    write /sys/module/cpu_boost/parameters/sync_threshold 960000\n"
+        "    write /sys/module/cpu_boost/parameters/input_boost_freq 960000\n"
+        "    write /sys/module/cpu_boost/parameters/input_boost_ms 30\n"
+    )
+    if new_inter not in iq_txt:
+        assert old_inter in iq_txt, "Missing expected interactive block in init.qcom.rc"
+        iq_txt = iq_txt.replace(old_inter, new_inter, 1)
+    if new_boost not in iq_txt:
+        assert old_boost in iq_txt, "Missing expected cpu_boost block in init.qcom.rc"
+        iq_txt = iq_txt.replace(old_boost, new_boost, 1)
+    return iq_txt
+
+
+def upsert_build_props(lines, props):
+    """Update existing prop lines in place or append missing key=val entries cleanly."""
+    seen = set()
+    out = []
+    for line in lines:
+        matched_key = None
+        for key in props:
+            if line.startswith(f"{key}="):
+                matched_key = key
+                break
+        if matched_key is not None:
+            if matched_key not in seen:
+                out.append(f"{matched_key}={props[matched_key]}\n")
+                seen.add(matched_key)
+        else:
+            out.append(line)
+    for key, val in props.items():
+        if key not in seen:
+            out.append(f"{key}={val}\n")
+    return out
+
+
 def repack_system_from_base_zip(base_zip, bakasu_apk=None):
-    """Unpack system.img.gz from an existing release ZIP, stamp version, and optionally bake BakaSU."""
+    """Unpack system.img.gz from an existing release ZIP, apply runtime power tweaks, and optionally bake BakaSU."""
     print(f"\n=== Unpacking system.img from {base_zip} ===", flush=True)
     os.makedirs(OUT_DIR, exist_ok=True)
     out_sys = os.path.join(OUT_DIR, "system.img")
@@ -2171,25 +2314,50 @@ def repack_system_from_base_zip(base_zip, bakasu_apk=None):
         subprocess.run(["gunzip", "-c", sys_gz], stdout=out_f, check=True)
     os.remove(sys_gz)
 
+    run(["e2fsck", "-f", "-y", out_sys], check=False)
+    run(["resize2fs", out_sys, str(TARGET_BLOCKS)])
+
+    # 1. Update /system/build.prop
     bp_local = os.path.join(OUT_DIR, "system_build.prop")
     if os.path.exists(bp_local):
         os.remove(bp_local)
     subprocess.run(["debugfs", "-R", f"dump /system/build.prop {bp_local}", out_sys], check=True)
     with open(bp_local, "r", encoding="utf-8", errors="ignore") as f:
         lines = f.readlines()
-    ver_val = f"ro.hlteport.version={ROM_VERSION.replace(' ', '-')}\n"
-    new_lines = []
-    replaced = False
-    for line in lines:
-        if line.startswith("ro.hlteport.version="):
-            new_lines.append(ver_val)
-            replaced = True
-        else:
-            new_lines.append(line)
-    if not replaced:
-        new_lines.append(ver_val)
+    new_lines = upsert_build_props(
+        lines,
+        {
+            "ro.hlteport.version": ROM_VERSION.replace(" ", "-"),
+            "ro.iorapd.enable": "false",
+            "persist.traced.enable": "0",
+        },
+    )
     with open(bp_local, "w", encoding="utf-8", newline="\n") as f:
         f.writelines(new_lines)
+
+    # 2. Update /system/etc/init/hlte-tweaks.rc
+    tweaks_local = write_hlte_tweaks_rc(os.path.join(OUT_DIR, "hlte-tweaks.rc"))
+
+    # 3. Update /system/bin/hlte_spen_init.sh (Wi-Fi suspend optimizations=1, no always-scan, Doze tuning)
+    spen_sh_local = os.path.join(OUT_DIR, "hlte_spen_init.sh")
+    if os.path.exists(spen_sh_local):
+        os.remove(spen_sh_local)
+    subprocess.run(["debugfs", "-R", f"dump /system/bin/hlte_spen_init.sh {spen_sh_local}", out_sys], check=True)
+    with open(spen_sh_local, "r", encoding="utf-8", errors="ignore") as f:
+        spen_txt = patch_spen_init_power_text(f.read())
+    with open(spen_sh_local, "w", encoding="utf-8", newline="\n") as f:
+        f.write(spen_txt)
+
+    # 4. Update /system/vendor/etc/init/hw/init.qcom.rc so stock qcom interactive/cpu_boost doesn't fight hlte-tweaks.rc
+    iq_local = os.path.join(OUT_DIR, "init.qcom.rc")
+    if os.path.exists(iq_local):
+        os.remove(iq_local)
+    subprocess.run(["debugfs", "-R", f"dump /system/vendor/etc/init/hw/init.qcom.rc {iq_local}", out_sys], check=True)
+    with open(iq_local, "r", encoding="utf-8", errors="ignore") as f:
+        iq_txt = patch_init_qcom_rc_power_text(f.read())
+    with open(iq_local, "w", encoding="utf-8", newline="\n") as f:
+        f.write(iq_txt)
+
     res = debugfs_batch(
         out_sys,
         [
@@ -2198,18 +2366,31 @@ def repack_system_from_base_zip(base_zip, bakasu_apk=None):
             "sif /system/build.prop mode 0100600",
             "sif /system/build.prop uid 0",
             "sif /system/build.prop gid 0",
+            "rm /system/etc/init/hlte-tweaks.rc",
+            f"write {tweaks_local} /system/etc/init/hlte-tweaks.rc",
+            "sif /system/etc/init/hlte-tweaks.rc mode 0100644",
+            "sif /system/etc/init/hlte-tweaks.rc uid 0",
+            "sif /system/etc/init/hlte-tweaks.rc gid 0",
+            "rm /system/bin/hlte_spen_init.sh",
+            f"write {spen_sh_local} /system/bin/hlte_spen_init.sh",
+            "sif /system/bin/hlte_spen_init.sh mode 0100755",
+            "sif /system/bin/hlte_spen_init.sh uid 0",
+            "sif /system/bin/hlte_spen_init.sh gid 2000",
+            "rm /system/vendor/etc/init/hw/init.qcom.rc",
+            f"write {iq_local} /system/vendor/etc/init/hw/init.qcom.rc",
+            "sif /system/vendor/etc/init/hw/init.qcom.rc mode 0100644",
+            "sif /system/vendor/etc/init/hw/init.qcom.rc uid 0",
+            "sif /system/vendor/etc/init/hw/init.qcom.rc gid 0",
         ],
         write=True,
     )
     assert res.returncode == 0, f"debugfs write failed: {res.stderr}"
-    os.remove(bp_local)
+    for p in (bp_local, tweaks_local, spen_sh_local, iq_local):
+        os.remove(p)
+
     if bakasu_apk:
-        run(["e2fsck", "-f", "-y", out_sys], check=False)
-        run(["resize2fs", out_sys, str(TARGET_BLOCKS)])
         install_bakasu_system_app(out_sys, bakasu_apk)
-        finalize_system_ext4(out_sys)
-    else:
-        run(["e2fsck", "-f", "-y", out_sys], check=False)
+    finalize_system_ext4(out_sys)
     return out_sys
 
 
