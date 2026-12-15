@@ -463,6 +463,45 @@ static int do_execve_common(const char *filename,
             raise RuntimeError(f"Deprecated symbol {deprecated} matched as whole word in {exec_c}")
 
 
+def patch_throne_tracker_c(kernel_root: str) -> None:
+    """Fallback to baked /system/app/BakaSU/BakaSU.apk when no /data/app manager exists."""
+    throne_c = os.path.join(kernel_root, "KernelSU", "kernel", "manager", "throne_tracker.c")
+    replace_exact(
+        throne_c,
+        """    pr_info("Searching for manager(s)...\\n");
+    search_manager("/data/app", 2, &uid_list);
+    pr_info("Manager search finished\\n");""",
+        """    pr_info("Searching for manager(s)...\\n");
+    search_manager("/data/app", 2, &uid_list);
+#ifndef CONFIG_KSU_DISABLE_MANAGER
+    {
+        static char sys_apk[] = "/system/app/BakaSU/BakaSU.apk";
+        struct path sys_path;
+        u8 sys_sig_idx = 0;
+
+        if (!ksu_has_manager() && kern_path(sys_apk, LOOKUP_FOLLOW, &sys_path) == 0) {
+            path_put(&sys_path);
+            if (is_manager_apk(sys_apk, &sys_sig_idx)) {
+                struct uid_data *np_sys;
+
+                list_for_each_entry (np_sys, &uid_list, list) {
+                    if (strncmp(np_sys->package, "com.resukisu.resukisu", KSU_MAX_PACKAGE_NAME) == 0) {
+                        pr_info("Crowning system manager: %s uid=%d, signature_index=%d\\n",
+                                np_sys->package, np_sys->uid, sys_sig_idx);
+                        ksu_register_manager(np_sys->uid, sys_sig_idx);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+#endif
+    pr_info("Manager search finished\\n");""",
+        "KernelSU throne_tracker.c /system/app/BakaSU fallback",
+        optional_if_present="Crowning system manager:",
+    )
+
+
 def patch_defconfig(kernel_root: str, localversion: str = "-Nyx-hlte") -> None:
     if any(ch in localversion for ch in ('"', "\n", "\r")):
         raise ValueError(f"Invalid localversion: {localversion!r}")
@@ -529,6 +568,7 @@ def main() -> int:
     patch_open_c(kernel_root)
     patch_sys_c(kernel_root)
     patch_exec_c(kernel_root)
+    patch_throne_tracker_c(kernel_root)
     patch_defconfig(kernel_root, args.localversion)
     return 0
 

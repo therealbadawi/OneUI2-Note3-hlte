@@ -104,7 +104,7 @@ jobs:
           if piggy not in zimage:
               raise SystemExit("piggy.xzkern payload not found inside zImage")
 
-          for needle in (b"/data/adb/ksud", b"BakaSU"):
+          for needle in (b"/data/adb/ksud", b"BakaSU", b"Crowning system manager"):
               if needle not in image:
                   raise SystemExit(f"Missing expected marker {needle!r} in kernel Image")
 
