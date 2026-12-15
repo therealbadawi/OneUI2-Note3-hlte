@@ -278,7 +278,9 @@ static void nyx_wl_rebuild_tokens(const char *src)
         """static void wakeup_source_report_event(struct wakeup_source *ws)
 {
 \tws->event_count++;""",
-        """static void wakeup_source_report_event(struct wakeup_source *ws)
+        """static void wakeup_source_deactivate(struct wakeup_source *ws);
+
+static void wakeup_source_report_event(struct wakeup_source *ws)
 {
 \tif (nyx_wl_is_blocked(ws->name)) {
 \t\tif (ws->active)
@@ -288,7 +290,7 @@ static void nyx_wl_rebuild_tokens(const char *src)
 
 \tws->event_count++;""",
         "boeffla_wl_blocker filter in wakeup_source_report_event",
-        optional_if_present="if (nyx_wl_is_blocked(ws->name))",
+        optional_if_present="static void wakeup_source_deactivate(struct wakeup_source *ws);",
     )
 
     replace_exact(
