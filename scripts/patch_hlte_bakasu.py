@@ -501,6 +501,16 @@ def patch_defconfig(kernel_root: str, localversion: str = "-Nyx-hlte") -> None:
 
 
 def main() -> int:
+    argv = []
+    i = 1
+    while i < len(sys.argv):
+        if sys.argv[i] == "--localversion" and i + 1 < len(sys.argv):
+            argv.append(f"--localversion={sys.argv[i + 1]}")
+            i += 2
+        else:
+            argv.append(sys.argv[i])
+            i += 1
+
     parser = argparse.ArgumentParser(description="Patch hlte msm8974 kernel for BakaSU.")
     parser.add_argument("kernel_root", help="Path to kernel source root")
     parser.add_argument(
@@ -508,7 +518,7 @@ def main() -> int:
         default="-Nyx-hlte",
         help="CONFIG_LOCALVERSION string (default: -Nyx-hlte)",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     kernel_root = os.path.abspath(args.kernel_root)
     wire_drivers(kernel_root)
