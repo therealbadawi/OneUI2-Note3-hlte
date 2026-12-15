@@ -569,6 +569,13 @@ def main() -> int:
     patch_sys_c(kernel_root)
     patch_exec_c(kernel_root)
     patch_throne_tracker_c(kernel_root)
+    import sys
+    scripts_dir = os.path.dirname(os.path.abspath(__file__))
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from patch_hlte_battery import patch_battery_tweaks
+
+    patch_battery_tweaks(kernel_root)
     patch_defconfig(kernel_root, args.localversion)
     return 0
 
