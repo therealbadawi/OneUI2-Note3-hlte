@@ -21,7 +21,6 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 | Release | File | Size | Download |
 |---|---|---|---|
 | **Stable 1.3** *(Latest)* | `OneUI2-Note3-hlte-Stable-1.3.zip` | 1.17 GB | [Release v1.3](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/v1.3) |
-| **Stable 1.2** | `OneUI2-Note3-hlte-Stable-1.2.zip` | 1.16 GB | [Release v1.2](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/v1.2) *(MEGA link pending)* |
 
 - **XDA Forums Thread:** [One UI 2.0 for Samsung Galaxy Note 3 LTE (`hlte` / `SM-N9005`)](https://xdaforums.com/t/rom-10-one-ui-2-0-hlte-sm-n9005-one-ui-2-0-stable-1-1-for-samsung-galaxy-note-3-lte.4812634/)
 
@@ -31,11 +30,11 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 
 ### Built-in & Standalone Kernel — `Nyx-hlte` (BakaSU / ReSukiSU)
 
-- **Baked into Stable 1.3** (`3.4.113-Nyx-hlte`, `badawi@hlte`, with **BakaSU Manager v4.2.0-rc3 (`35309`) pre-installed as a system app** under `/system/app/BakaSU/`) and also available as a standalone TWRP add-on ZIP (`8.08 MiB`, for upgrading **Stable 1.2** without re-flashing `/system`): [OneUI2-Note3-hlte-BakaSU-Kernel.zip](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/download/bakasu-kernel/OneUI2-Note3-hlte-BakaSU-Kernel.zip) ([Release `bakasu-kernel`](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/bakasu-kernel))
+- **Baked into Stable 1.3** (`3.4.113-Nyx-hlte`, `badawi@hlte`, with **BakaSU Manager v4.2.0-rc3 (`35309`) pre-installed as a system app** under `/system/app/BakaSU/`) and also available as a standalone TWRP add-on ZIP (`8.08 MiB`, for upgrading an existing One UI 2.0 install without re-flashing `/system`): [OneUI2-Note3-hlte-BakaSU-Kernel.zip](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/download/bakasu-kernel/OneUI2-Note3-hlte-BakaSU-Kernel.zip) ([Release `bakasu-kernel`](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/bakasu-kernel))
   - **MD5:** `5022730f27061a7f65dcc3dffa2a1ac7`
   - **SHA-256:** `9a40e6d9202dcebf904a57d4b5914b018d3e749c59471a7f88068d1920328fe`
 - Built via GitHub Actions from `LineageOS/android_kernel_samsung_msm8974` (`lineage-17.1`, `3.4.113-Nyx-hlte`) with [Baka-SU/BakaSU](https://github.com/Baka-SU/BakaSU) manual hooks (`CONFIG_KSU_MANUAL_HOOK=y`, `CONFIG_KSU_MULTI_MANAGER_SUPPORT=y`), `throne_tracker.c` `/system/app/BakaSU/BakaSU.apk` fallback support, **`adreno_idler`** (`27 MHz` idle), **Boeffla Wakelock Blocker (`1.1.0-nyx`)**, **`bcmdhd` Wi-Fi power optimizations**, **Westwood+ TCP**, **`row` default I/O**, **`PM_WAKELOCKS_GC`**, and stripped kernel debug bloat.
-- **Root Manager:** **BakaSU (`35309`, `armeabi-v7a`)** works out of the box on **Stable 1.3** (survives factory reset). Standalone kernel users on **Stable 1.2** should install a matching `35309+` `armeabi-v7a` manager APK from [Baka-SU/BakaSU Actions (`Build Manager`)](https://github.com/Baka-SU/BakaSU/actions/workflows/build-manager.yml) — older `35171` / `34996` APKs report *"Manager update required"*. *(For modules on Linux 3.4, install a Magic Mount metamodule since kernel `overlayfs` is absent.)*
+- **Root Manager:** **BakaSU (`35309`, `armeabi-v7a`)** works out of the box on **Stable 1.3** (survives factory reset). Standalone kernel users should install a matching `35309+` `armeabi-v7a` manager APK from [Baka-SU/BakaSU Actions (`Build Manager`)](https://github.com/Baka-SU/BakaSU/actions/workflows/build-manager.yml) — older `35171` / `34996` APKs report *"Manager update required"*. *(For modules on Linux 3.4, install a Magic Mount metamodule since kernel `overlayfs` is absent.)*
 
 ---
 
