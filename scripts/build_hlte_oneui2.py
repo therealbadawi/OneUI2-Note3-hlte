@@ -409,8 +409,12 @@ def walk_ext4_tree(img, root_path):
 
 def build_system_img():
     print("\n=== Step 2: Copying s5/system.img to work image ===", flush=True)
+    os.makedirs(OUT_DIR, exist_ok=True)
     out_sys = os.path.join(OUT_DIR, "system.img")
     shutil.copy2(S5_IMG, out_sys)
+    if os.path.getsize(out_sys) < TARGET_BLOCKS * 4096:
+        run(["e2fsck", "-f", "-y", out_sys], check=False)
+        run(["resize2fs", out_sys, str(TARGET_BLOCKS)])
 
     print("\n=== Step 3: Debloating safe apps + removing old /system/vendor ===", flush=True)
     del_cmds = []
@@ -1710,8 +1714,14 @@ def build_system_img():
 
     # Replace S5 wallpapers with Galaxy Note 3 stock wallpapers
     wp_root = os.path.join(WORK, "wallpapers/hlte-wallpaper-res")
+    if not os.path.exists(os.path.join(wp_root, "wallpaper-res.apk")):
+        alt_wp = os.path.join(WORK, "wallpapers")
+        if os.path.exists(os.path.join(alt_wp, "wallpaper-res.apk")):
+            wp_root = alt_wp
     wp_apk = os.path.join(wp_root, "wallpaper-res.apk")
     wp_media = os.path.join(wp_root, "rom_media")
+    assert os.path.exists(wp_apk), f"Missing Note 3 wallpaper-res.apk under {WORK}/wallpapers"
+    assert os.path.isdir(wp_media), f"Missing Note 3 rom_media under {WORK}/wallpapers"
     if os.path.exists(wp_apk):
         add_cmds.extend([
             "rm /system/priv-app/wallpaper-res/wallpaper-res.apk",
@@ -1813,7 +1823,13 @@ def build_system_img():
         print("Updated /system/bin/s5port_wallpapers.sh (Gallery folder -> Note 3 Wallpapers)", flush=True)
 
     print(f"Applying {len(add_cmds)} debugfs write commands...", flush=True)
-    debugfs_batch(out_sys, add_cmds, write=True)
+    res = debugfs_batch(out_sys, add_cmds, write=True)
+    assert res.returncode == 0, f"debugfs write failed: {res.stderr}"
+    err_lines = [l for l in res.stderr.splitlines() if l.strip() and not l.startswith("debugfs ")]
+    if err_lines:
+        print(f"  [debugfs notices] {len(err_lines)} lines (first 10):", flush=True)
+        for el in err_lines[:10]:
+            print(f"    {el}", flush=True)
 
     bakasu_apk = resolve_bakasu_apk()
     if bakasu_apk:
@@ -1894,7 +1910,8 @@ def finalize_system_ext4(out_sys):
     print("\n=== Step 5: Checking and shrinking ext4 image cleanly ===", flush=True)
     run(["e2fsck", "-f", "-y", out_sys], check=False)
     p_out = subprocess.run(["resize2fs", "-P", out_sys], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
-    min_blocks = int(p_out.stdout.strip().split(":")[-1].strip())
+    m_min = re.search(r"Estimated minimum size of the filesystem:\s*(\d+)", p_out.stdout + "\n" + p_out.stderr)
+    min_blocks = int(m_min.group(1)) if m_min else int(p_out.stdout.strip().split(":")[-1].strip())
     # Add 64 MiB (16384 blocks) headroom, capped at TARGET_BLOCKS (2300 MiB)
     target = min(min_blocks + 16384, TARGET_BLOCKS)
     # Round up to multiple of 256 blocks (1 MiB)
