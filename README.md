@@ -20,13 +20,13 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 
 | Release | File | Size | Download |
 |---|---|---|---|
-| **Stable 1.3** *(Latest)* | `OneUI2-Note3-hlte-Stable-1.3.zip` | 1.14 GiB | [Release v1.3](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/v1.3) |
+| **Stable 1.3** *(Latest)* | `OneUI2-Note3-hlte-Stable-1.3.zip` | 1.13 GiB | [Release v1.3](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/v1.3) |
 
 - **XDA Forums Thread:** [One UI 2.0 for Samsung Galaxy Note 3 LTE (`hlte` / `SM-N9005`)](https://xdaforums.com/t/rom-10-one-ui-2-0-hlte-sm-n9005-one-ui-2-0-stable-1-1-for-samsung-galaxy-note-3-lte.4812634/)
 
-**Checksums (`OneUI2-Note3-hlte-Stable-1.3.zip`, `1165.17 MiB`):**
-- **MD5:** `aaeba68408f2fa08012d9574651c5ea5`
-- **SHA-256:** `6a25960ec8b904c50bb3ac2afbebbbc072682d8e224e352b0938f172fb19a222`
+**Checksums (`OneUI2-Note3-hlte-Stable-1.3.zip`, `1152.09 MiB`):**
+- **MD5:** `520ea868c13ffa3610dcc93d654b0304`
+- **SHA-256:** `f9dfd3d213abc656c953bfcec6cf988135ec9e6df5f33c2e7e5d7d04a8d7b2e7`
 
 ### Built-in & Standalone Kernel — `Nyx-hlte` (BakaSU / ReSukiSU)
 
@@ -52,7 +52,7 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
   - **Gallery Photo Editor (`PhotoEditor_Q2_Lite`)** working without crashes — patched all 58 ARMv8-only instructions in `libsecimaging.camera.samsung.so` (`ldab`, `vsel*`, `vmaxnm`, `vcvta`/`vcvtp`/`vcvtm`, `vrinta`) to pure ARMv7-A VFPv4
   - Quick Settings **Flashlight brightness slider (Levels 1–5) & clean turn-off** working natively on Note 3's MAX77803 hardware torch (`libcameraservice.so` → `/sys/class/leds/torch-sec1/brightness`)
 - **S Pen & Note 3 Hardware**
-  - S Pen hover pointer cursor (`USP Level 30`), capacitive Recents & Back key taps with S Pen, and capacitive key backlight response on S Pen taps
+  - S Pen hover pointer cursor (`USP Level 30`), **Samsung Keyboard S Pen detection** fixed (patched `AbstractCandidateCustomButtonLayout` `Button` → `ImageButton` `ClassCastException` in `SamsungIMEv3.5.apk`), capacitive Recents & Back key taps with S Pen, and capacitive key backlight response on S Pen taps
   - Physical **RGB Notification & Charging LED** fixed end-to-end via custom Note 3 PM8941 QPNP HAL (`hlte_lights.c`), `Note3LedOverlay`, and `services.jar` Notification LED patch (auto-dimming blue / custom RGB blink for all default & high-priority apps, clean turn-off on wake/dismiss)
   - Capacitive buttons never light up while the screen is off
   - Stock Samsung **Wallpapers** picker (`DressRoom` + `DynamicLockscreen`) working from Settings, Home screen, and Gallery ("Set as wallpaper"), with classic stock Galaxy Note 3 Oil Painting home & lock screen defaults (`SystemUI.apk` + `wallpaper-res.apk`)
@@ -133,7 +133,7 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 └── scripts/
     ├── README.md
     ├── build_hlte_oneui2.py                   # Reproducible ext4 image patcher & flashable zip builder
-    ├── verify_hlte_rom.py                     # Automated 29-point ROM ZIP, boot.img & ext4 verifier
+    ├── verify_hlte_rom.py                     # Automated 34-point ROM ZIP, boot.img & ext4 verifier
     ├── sdat2img.py                            # Android OTA transfer.list + new.dat -> ext4 converter
     ├── patch_hlte_bakasu.py                   # BakaSU (ReSukiSU) manual-hook kernel patcher
     └── patch_hlte_battery.py                  # Nyx-hlte power/efficiency kernel patcher
