@@ -25,16 +25,16 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 - **XDA Forums Thread:** [One UI 2.0 for Samsung Galaxy Note 3 LTE (`hlte` / `SM-N9005`)](https://xdaforums.com/t/rom-10-one-ui-2-0-hlte-sm-n9005-one-ui-2-0-stable-1-1-for-samsung-galaxy-note-3-lte.4812634/)
 
 **Checksums (`OneUI2-Note3-hlte-Stable-1.3.zip`, `1152.09 MiB`):**
-- **MD5:** `520ea868c13ffa3610dcc93d654b0304`
-- **SHA-256:** `f9dfd3d213abc656c953bfcec6cf988135ec9e6df5f33c2e7e5d7d04a8d7b2e7`
+- **MD5:** `3c13c9032966892754b6bd76a0ae3429`
+- **SHA-256:** `063793998deff828463838310b4966959924fb34c77522f82d37630cb05e0a67`
 
 ### Built-in & Standalone Kernel — `Nyx-hlte` (BakaSU / ReSukiSU)
 
 - **Baked into Stable 1.3** (`3.4.113-Nyx-hlte`, `badawi@hlte`, with **BakaSU Manager v4.2.0-rc3 (`35309`) pre-installed as a system app** under `/system/app/BakaSU/`) and also available as a standalone TWRP add-on ZIP (`8.08 MiB`, for upgrading an existing One UI 2.0 install without re-flashing `/system`): [OneUI2-Note3-hlte-BakaSU-Kernel.zip](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/download/bakasu-kernel/OneUI2-Note3-hlte-BakaSU-Kernel.zip) ([Release `bakasu-kernel`](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/bakasu-kernel))
-  - **MD5:** `286f06b9719ff19687f767490318ccb8`
-  - **SHA-256:** `3f5db64580e0f95551b881531271a37d9c946e075e6f436f8f360cd08d24b9d5`
-- Built via GitHub Actions from `LineageOS/android_kernel_samsung_msm8974` (`lineage-17.1`, `3.4.113-Nyx-hlte`) with [Baka-SU/BakaSU](https://github.com/Baka-SU/BakaSU) manual hooks (`CONFIG_KSU_MANUAL_HOOK=y`, `CONFIG_KSU_MULTI_MANAGER_SUPPORT=y`), `throne_tracker.c` `/system/app/BakaSU/BakaSU.apk` fallback support, **native Knox `0x0` / verified-boot `/proc/cmdline` spoofing** (`ro.boot.warranty_bit=0`, `ro.boot.verifiedbootstate=green`, `ro.boot.flash.locked=1`, `ro.boot.veritymode=enforcing`), **`adreno_idler`** (`27 MHz` idle), **Boeffla Wakelock Blocker (`1.1.0-nyx`)**, **`bcmdhd` Wi-Fi power optimizations**, **Westwood+ TCP**, **`row` default I/O**, **`PM_WAKELOCKS_GC`**, and stripped kernel debug bloat.
-- **Root Manager:** **BakaSU (`35309`, `armeabi-v7a`)** works out of the box on **Stable 1.3** (survives factory reset). Standalone kernel users should install a matching `35309+` `armeabi-v7a` manager APK from [Baka-SU/BakaSU Actions (`Build Manager`)](https://github.com/Baka-SU/BakaSU/actions/workflows/build-manager.yml) — older `35171` / `34996` APKs report *"Manager update required"*. *(For modules on Linux 3.4, install a Magic Mount metamodule since kernel `overlayfs` is absent.)*
+  - **MD5:** `1685f898bef8302da7d61ee5381c3655`
+  - **SHA-256:** `b451cf32a92ba47b350956a3eae29d8eed2a2e750859a41a6368d50a67d1003c`
+- Built via GitHub Actions from `LineageOS/android_kernel_samsung_msm8974` (`lineage-17.1`, `3.4.113-Nyx-hlte`) with [Baka-SU/BakaSU](https://github.com/Baka-SU/BakaSU) manual hooks (`CONFIG_KSU_MANUAL_HOOK=y`, `CONFIG_KSU_MULTI_MANAGER_SUPPORT=y`), full **BakaSU module & Zygisk support** (`init.real` PID 1 `init.rc`/keyring hooks, ARM32 `stat64` `st_size` fix, manual `sys_read` hook, `CONFIG_TMPFS_XATTR=y` + `CONFIG_TMPFS_POSIX_ACL=y`, and writable `/debug_ramdisk` `tmpfs`), `throne_tracker.c` `/system/app/BakaSU/BakaSU.apk` fallback support, **native Knox `0x0` / verified-boot `/proc/cmdline` spoofing** (`ro.boot.warranty_bit=0`, `ro.boot.verifiedbootstate=green`, `ro.boot.flash.locked=1`, `ro.boot.veritymode=enforcing`), **`adreno_idler`** (`27 MHz` idle), **Boeffla Wakelock Blocker (`1.1.0-nyx`)**, **`bcmdhd` Wi-Fi power optimizations**, **Westwood+ TCP**, **`row` default I/O**, **`PM_WAKELOCKS_GC`**, and stripped kernel debug bloat.
+- **Root Manager:** **BakaSU (`35309`, `armeabi-v7a`)** works out of the box on **Stable 1.3** (survives factory reset). Standalone kernel users should install a matching `35309+` `armeabi-v7a` manager APK from [Baka-SU/BakaSU Actions (`Build Manager`)](https://github.com/Baka-SU/BakaSU/actions/workflows/build-manager.yml) — older `35171` / `34996` APKs report *"Manager update required"*. *(Script/Zygisk modules such as ReZygisk & LSPosed work out of the box; for modules that modify `/system` files on Linux 3.4, install an ARMv7 Magic Mount metamodule such as [`meta-magic_mount-rs`](https://github.com/Tools-cx-app/meta-magic_mount-rs/releases) since kernel `overlayfs` is absent.)*
 
 ---
 
