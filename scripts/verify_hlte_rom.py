@@ -269,6 +269,32 @@ def verify_system_img(sys_img: str, expected_version: str | None = None) -> list
           and stat_str("/system/framework/com.samsung.bbccommon.jar") is not None,
           f"wifi_dex_sha1={wifi_sha1} hdr={wifi_hdr_sha1}")
 
+    ime_apk = cat_bytes("/system/app/SamsungIMEv3.5/SamsungIMEv3.5.apk")
+    ime_sha1 = ""
+    ime_hdr_sha1 = ""
+    ime_so_aligned = False
+    if ime_apk:
+        with tempfile.NamedTemporaryFile(suffix=".apk") as tf:
+            tf.write(ime_apk)
+            tf.flush()
+            with zipfile.ZipFile(tf.name, "r") as zf:
+                dex = zf.read("classes.dex")
+                ime_sha1 = hashlib.sha1(dex).hexdigest()
+                ime_hdr_sha1 = dex[12:32].hex()
+                ime_so_aligned = True
+                for zi in zf.infolist():
+                    if zi.compress_type == zipfile.ZIP_STORED and zi.filename.endswith(".so"):
+                        fn_l, ex_l = struct.unpack_from("<HH", ime_apk, zi.header_offset + 26)
+                        if (zi.header_offset + 30 + fn_l + ex_l) % 4096 != 0:
+                            ime_so_aligned = False
+                            break
+    check("SamsungIMEv3.5.apk (S Pen detection fix, 4K .so align, no stale oat)",
+          ime_sha1 == "370b5431137a2a338bfd9ea8bfecc37f22434f77"
+          and ime_hdr_sha1 == "6098c4fccd3accaff8537d645e1a4e49e3f123ad"
+          and ime_so_aligned
+          and stat_str("/system/app/SamsungIMEv3.5/oat") is None,
+          f"ime_dex_sha1={ime_sha1} so_4k={ime_so_aligned}")
+
     wpsh = (cat_bytes("/system/bin/s5port_wallpapers.sh") or b"").decode("utf-8", errors="ignore")
     bt = (cat_bytes("/system/etc/bluetooth/bt_stack.conf") or b"").decode("utf-8", errors="ignore")
     check("Note 3 wallpapers + bt_stack.conf tuning",

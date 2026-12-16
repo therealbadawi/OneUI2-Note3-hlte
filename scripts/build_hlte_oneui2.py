@@ -45,6 +45,8 @@ DEBLOAT_PATHS = [
     "/system/framework/oat/arm/services.odex",
     "/system/framework/oat/arm/services.vdex",
     "/system/framework/oat/arm/services.art",
+    # Remove stale oat/vdex for SamsungIMEv3.5.apk (we patch AbstractCandidateCustomButtonLayout for S Pen detection)
+    "/system/app/SamsungIMEv3.5/oat",
     # Remove S5 shell timekeep script (replaced by native /system/vendor/bin/hlte_timekeep)
     "/system/bin/s5port_timekeep.sh",
     # Non-essential system directories / files
@@ -1541,6 +1543,22 @@ def build_system_img():
     ])
     print("Patched wifi-service.jar (Wi-Fi MAC/randomization fix + Mobile Hotspot AOSP IHostapd@1.1 fallback)", flush=True)
 
+    # Fix Samsung Keyboard crash when S Pen detection is enabled on email/URL fields:
+    # J4's SamsungIMEv3.5.apk defines CandidateWwwComButtonLayout's www./@/.com buttons as <Button>,
+    # while AbstractCandidateCustomButtonLayout.{d,e} cast them to ImageButton (ClassCastException).
+    ime_orig = os.path.join(WORK, "SamsungIMEv3.5.orig.apk")
+    ime_patched = os.path.join(WORK, "SamsungIMEv3.5.patched.apk")
+    subprocess.run(["debugfs", "-R", f"dump /system/app/SamsungIMEv3.5/SamsungIMEv3.5.apk {ime_orig}", S5_IMG], check=True)
+    patch_samsung_ime_apk(ime_orig, ime_patched)
+    add_cmds.extend([
+        "rm /system/app/SamsungIMEv3.5/SamsungIMEv3.5.apk",
+        f"write {ime_patched} /system/app/SamsungIMEv3.5/SamsungIMEv3.5.apk",
+        "sif /system/app/SamsungIMEv3.5/SamsungIMEv3.5.apk mode 0100644",
+        "sif /system/app/SamsungIMEv3.5/SamsungIMEv3.5.apk uid 0",
+        "sif /system/app/SamsungIMEv3.5/SamsungIMEv3.5.apk gid 0",
+    ])
+    print("Patched SamsungIMEv3.5.apk (fixed S Pen detection Button->ImageButton ClassCastException)", flush=True)
+
     # Patch /system/framework/services.jar:
     # - classes.dex:
     #   SatsService$AtCmdHandler.run() @ 0x2f46b4 -> return-void (stops AT-command socket reconnect loop)
@@ -2565,6 +2583,121 @@ def patch_wifi_service_jar(src_jar, dst_jar):
     return dst_jar
 
 
+def patch_samsung_ime_dex(raw_dex):
+    """Idempotently fix S Pen detection Button->ImageButton ClassCastException in SamsungIMEv3.5 classes.dex."""
+    dex = bytearray(raw_dex)
+
+    def apply_exact(name, off, orig, patched):
+        cur = bytes(dex[off : off + len(orig)])
+        if cur == patched:
+            return
+        assert cur == orig, f"SamsungIME {name} mismatch at 0x{off:x}: got {cur.hex()}, expected {orig.hex()}"
+        dex[off : off + len(patched)] = patched
+
+    # 1. Widen AbstractCandidateCustomButtonLayout.{e,f} and CandidateWwwComButtonLayout.f
+    #    from Landroid/widget/ImageButton; (0x068d) to Landroid/view/View; (0x0629).
+    #    Preserves strict DEX field_ids sort order since (class_idx, name_idx) is unique.
+    for name, off in (
+        ("field_abs_e", 0x9E2EE),
+        ("field_abs_f", 0x9E2F6),
+        ("field_www_f", 0xA11EE),
+    ):
+        apply_exact(name, off, _dex_u16s(0x068D), _dex_u16s(0x0629))
+
+    # 2. Remove check-cast v0, ImageButton in AbstractCandidateCustomButtonLayout.{d,e}()
+    apply_exact("d_cast", 0x469C18, _dex_u16s(0x001F, 0x068D), _dex_u16s(0x0000, 0x0000))
+    apply_exact("e_cast", 0x469CBC, _dex_u16s(0x001F, 0x068D), _dex_u16s(0x0000, 0x0000))
+
+    # 3. Retarget ImageButton->View invoke-virtual method_ids in AbstractCandidateCustomButtonLayout
+    #    (b, c, d, e, setButtonEnableOnEmailUrlMode) — all methods are declared on android.view.View.
+    invoke_patches = [
+        # b()
+        (0x469AC2, 0x22AE, 0x1F84),
+        # c()
+        (0x469B54, 0x22AE, 0x1F84), (0x469B5E, 0x22AE, 0x1F84),
+        (0x469B8C, 0x22AE, 0x1F84), (0x469B96, 0x22AE, 0x1F84),
+        (0x469BC4, 0x22AE, 0x1F84), (0x469BCE, 0x22AE, 0x1F84),
+        (0x469BE4, 0x22AE, 0x1F84), (0x469BEE, 0x22AE, 0x1F84),
+        # d()
+        (0x469C2A, 0x22BB, 0x1F9B), (0x469C46, 0x229B, 0x1F21),
+        (0x469C7A, 0x22B6, 0x1F8C), (0x469C90, 0x22A8, 0x1F7B),
+        # e()
+        (0x469CDC, 0x229B, 0x1F21), (0x469D10, 0x22B6, 0x1F8C), (0x469D26, 0x22A8, 0x1F7B),
+        # setButtonEnableOnEmailUrlMode()
+        (0x469DA4, 0x22BE, 0x1FAE),
+        (0x469DAE, 0x22AE, 0x1F84), (0x469DB8, 0x22AE, 0x1F84),
+        (0x469DC4, 0x22AE, 0x1F84), (0x469DCE, 0x22AE, 0x1F84),
+        (0x469DE0, 0x22AE, 0x1F84), (0x469DEA, 0x22AE, 0x1F84),
+    ]
+    for off, old_m, new_m in invoke_patches:
+        apply_exact(f"inv_0x{off:x}", off, _dex_u16s(old_m), _dex_u16s(new_m))
+
+    # 4. Rewrite CandidateWwwComButtonLayout$1.handleMessage() (long-press .com popup)
+    #    to look up R.id.button_dot_com (0x7f0a00d8) via View.findViewById() + View.getTag()
+    #    instead of calling ImageButton-typed synthetic getters a()/b().
+    orig_hm = bytes.fromhex(
+        "03000200020000004fc34f0022000000"
+        "5222d40d1300270033021d0054120f7571102ce802000c026e10a22202000c02"
+        "1a002e736e2051f820000a0238020b0054120f7571102fe802000c0071202ee802000e00"
+    )
+    new_hm = struct.pack("<HHHHII", 4, 2, 2, 0, 0, 34) + _dex_u16s(
+        0x3352, 0x0DD4,          # iget v3, v3, Message->what
+        0x0013, 0x0027,          # const/16 v0, 0x27
+        0x0333, 0x001D,          # if-ne v3, v0, -> +0x21 (return-void)
+        0x2254, 0x750F,          # iget-object v2, v2, $1->a:CandidateWwwComButtonLayout
+        0x0014, 0x00D8, 0x7F0A,  # const v0, 0x7f0a00d8 (R.id.button_dot_com)
+        0x206E, 0x1F0C, 0x0002,  # invoke-virtual {v2, v0}, View->findViewById(I)View
+        0x000C,                  # move-result-object v0
+        0x0038, 0x0012,          # if-eqz v0, -> +0x21 (null-safe guard)
+        0x106E, 0x1F36, 0x0000,  # invoke-virtual {v0}, View->getTag()Object
+        0x010C,                  # move-result-object v1
+        0x031A, 0x732E,          # const-string v3, "button_dot_com"
+        0x206E, 0xF851, 0x0013,  # invoke-virtual {v3, v1}, String->equals(Object)Z
+        0x010A,                  # move-result v1
+        0x0138, 0x0006,          # if-eqz v1, -> +0x21
+        0x2071, 0xE82E, 0x0002,  # invoke-static {v2, v0}, CandidateWwwComButtonLayout->a(Layout, View)V
+        0x0000,                  # nop
+        0x000E,                  # return-void
+    )
+    assert len(orig_hm) == len(new_hm)
+    apply_exact("handleMessage", 0x4B7E1C, orig_hm, new_hm)
+
+    # 5. Stub now-unused ImageButton-returning synthetic getters CandidateWwwComButtonLayout.{a,b}() -> null
+    orig_get = bytes.fromhex("540018751100")
+    new_get = _dex_u16s(0x0012, 0x0011, 0x0000)
+    apply_exact("www_a", 0x4B82FC + 16, orig_get, new_get)
+    apply_exact("www_b", 0x4B8314 + 16, orig_get, new_get)
+
+    dex[12:32] = hashlib.sha1(dex[32:]).digest()
+    dex[8:12] = struct.pack("<I", zlib.adler32(dex[12:]) & 0xFFFFFFFF)
+    return bytes(dex)
+
+
+def patch_samsung_ime_apk(src_apk, dst_apk):
+    """Repack SamsungIMEv3.5.apk with patched classes.dex, preserving 4K .so and 4B stored alignment."""
+    with zipfile.ZipFile(src_apk, "r") as zin, zipfile.ZipFile(dst_apk, "w") as zout:
+        saw_dex = False
+        for zi in zin.infolist():
+            raw = zin.read(zi.filename)
+            if zi.filename == "classes.dex":
+                raw = patch_samsung_ime_dex(raw)
+                saw_dex = True
+            nzi = zipfile.ZipInfo(filename=zi.filename, date_time=zi.date_time)
+            nzi.compress_type = zi.compress_type
+            nzi.external_attr = zi.external_attr
+            if zi.compress_type == zipfile.ZIP_STORED:
+                align = 4096 if zi.filename.endswith(".so") else 4
+                data_off = zout.fp.tell() + 30 + len(zi.filename.encode("utf-8"))
+                pad = (align - (data_off % align)) % align
+                if pad:
+                    nzi.extra = b"\x00" * pad
+            zout.writestr(nzi, raw)
+        assert saw_dex, f"classes.dex missing in {src_apk}"
+    with zipfile.ZipFile(dst_apk, "r") as zchk:
+        assert zchk.testzip() is None, f"Patched {dst_apk} ZIP integrity check failed"
+    return dst_apk
+
+
 def repack_system_from_base_zip(
     base_zip,
     bakasu_apk=None,
@@ -2695,6 +2828,18 @@ def repack_system_from_base_zip(
     with open(rng_local, "wb") as f:
         f.write(rng_patched)
 
+    # 12. Patch /system/app/SamsungIMEv3.5/SamsungIMEv3.5.apk (fixes S Pen detection crash) & remove stale oat
+    ime_orig = os.path.join(OUT_DIR, "SamsungIMEv3.5.orig.apk")
+    ime_patched = os.path.join(OUT_DIR, "SamsungIMEv3.5.patched.apk")
+    for p in (ime_orig, ime_patched):
+        if os.path.exists(p):
+            os.remove(p)
+    subprocess.run(["debugfs", "-R", f"dump /system/app/SamsungIMEv3.5/SamsungIMEv3.5.apk {ime_orig}", out_sys], check=True)
+    patch_samsung_ime_apk(ime_orig, ime_patched)
+    ime_oat_del = debugfs_rm_rf(out_sys, "/system/app/SamsungIMEv3.5/oat")
+    if ime_oat_del:
+        debugfs_batch(out_sys, ime_oat_del, write=True)
+
     batch_cmds = [
         "rm /system/build.prop",
         f"write {bp_local} /system/build.prop",
@@ -2751,6 +2896,11 @@ def repack_system_from_base_zip(
         "sif /system/framework/wifi-service.jar mode 0100644",
         "sif /system/framework/wifi-service.jar uid 0",
         "sif /system/framework/wifi-service.jar gid 0",
+        "rm /system/app/SamsungIMEv3.5/SamsungIMEv3.5.apk",
+        f"write {ime_patched} /system/app/SamsungIMEv3.5/SamsungIMEv3.5.apk",
+        "sif /system/app/SamsungIMEv3.5/SamsungIMEv3.5.apk mode 0100644",
+        "sif /system/app/SamsungIMEv3.5/SamsungIMEv3.5.apk uid 0",
+        "sif /system/app/SamsungIMEv3.5/SamsungIMEv3.5.apk gid 0",
     ]
     if lights_so:
         assert os.path.exists(lights_so), f"Missing lights_so: {lights_so}"
@@ -2783,10 +2933,10 @@ def repack_system_from_base_zip(
     res = debugfs_batch(out_sys, batch_cmds, write=True)
     assert res.returncode == 0, f"debugfs write failed: {res.stderr}"
     print(
-        "Applied wifi-service.jar (MAC/Hotspot) + sec_touchkey.kl (Recents) + audio_policy (no deep_buffer) + s5port_rng + thermal/ZRAM/power/Knox/WSM fixes",
+        "Applied wifi-service.jar (MAC/Hotspot) + SamsungIMEv3.5 (S Pen fix) + sec_touchkey.kl (Recents) + audio_policy (no deep_buffer) + s5port_rng + thermal/ZRAM/power/Knox/WSM fixes",
         flush=True,
     )
-    for p in (bp_local, vbp_local, wsm_stub, kl_local, ap_local, thermal_local, rng_local, tweaks_local, spen_sh_local, iq_local, wifi_orig, wifi_patched):
+    for p in (bp_local, vbp_local, wsm_stub, kl_local, ap_local, thermal_local, rng_local, tweaks_local, spen_sh_local, iq_local, wifi_orig, wifi_patched, ime_orig, ime_patched):
         os.remove(p)
 
     if bakasu_apk:
