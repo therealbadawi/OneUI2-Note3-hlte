@@ -125,6 +125,7 @@ jobs:
               b"androidboot.warranty_bit=",
               b"androidboot.verifiedbootstate=",
               b"androidboot.flash.locked=",
+              b"init.real",
           ):
               if needle not in image:
                   raise SystemExit(f"Missing expected marker {needle!r} in kernel Image")
@@ -135,6 +136,8 @@ jobs:
               "ksu_handle_stat",
               "ksu_handle_faccessat",
               "ksu_handle_sys_reboot",
+              "ksu_handle_sys_read",
+              "ksu_init_rc_hook",
           ):
               if sym not in sysmap:
                   raise SystemExit(f"Missing expected symbol {sym!r} in System.map")

@@ -517,9 +517,12 @@ def patch_defconfig(kernel_root: str, localversion: str = "-Nyx-hlte") -> None:
         "CONFIG_KSU_TRACEPOINT_HOOK": "# CONFIG_KSU_TRACEPOINT_HOOK is not set",
         "CONFIG_KSU_MANUAL_HOOK": "CONFIG_KSU_MANUAL_HOOK=y",
         "CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK": "CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK=y",
-        "CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK": "CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK=y",
+        "CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK": "# CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK is not set",
         "CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK": "CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK=y",
         "CONFIG_KSU_MULTI_MANAGER_SUPPORT": "CONFIG_KSU_MULTI_MANAGER_SUPPORT=y",
+        # magic_mount_rs sets security.selinux xattrs on tmpfs
+        "CONFIG_TMPFS_XATTR": "CONFIG_TMPFS_XATTR=y",
+        "CONFIG_TMPFS_POSIX_ACL": "CONFIG_TMPFS_POSIX_ACL=y",
     }
 
     filtered = []
@@ -677,6 +680,78 @@ static int __init proc_cmdline_init(void)
     )
 
 
+def patch_ksud_integration_c(kernel_root: str) -> None:
+    """One UI 2.0 (s5port) PID 1 comm is "init.real"; also fix ARM32 stat64 st_size stack overflow."""
+    ksud_c = os.path.join(kernel_root, "KernelSU", "kernel", "runtime", "ksud_integration.c")
+    replace_exact(
+        ksud_c,
+        """static bool is_init_rc(struct file *fp)
+{
+    if (strcmp(current->comm, "init")) {""",
+        """static bool is_init_rc(struct file *fp)
+{
+    if (strcmp(current->comm, "init") && strcmp(current->comm, "init.real")) {""",
+        "ksud_integration.c is_init_rc init.real",
+    )
+    replace_exact(
+        ksud_c,
+        "    long size, new_size;\n    size_t extra = ksu_rc_len + module_rc_len;\n    size_t len;\n",
+        "    long long size = 0, new_size = 0;\n    size_t extra = ksu_rc_len + module_rc_len;\n    size_t len;\n",
+        "ksud_integration.c stat64 long long st_size",
+    )
+    replace_exact(
+        ksud_c,
+        'pr_info("%s: adding rc len: %ld -> %ld (static=%zu module=%zu)\\n", __func__, size, new_size,',
+        'pr_info("%s: adding rc len: %lld -> %lld (static=%zu module=%zu)\\n", __func__, size, new_size,',
+        "ksud_integration.c stat64 %lld format",
+    )
+
+
+def patch_lsm_hooks_c(kernel_root: str) -> None:
+    lsm_c = os.path.join(kernel_root, "KernelSU", "kernel", "hook", "lsm_hooks.c")
+    replace_exact(
+        lsm_c,
+        """    if (strcmp(current->comm, "init")) {
+        // we are only interested in `init` process""",
+        """    if (strcmp(current->comm, "init") && strcmp(current->comm, "init.real")) {
+        // we are only interested in `init` process""",
+        "lsm_hooks.c key_permission init.real",
+    )
+
+
+def patch_read_write_c(kernel_root: str) -> None:
+    """Manual init.rc read hook (avoids stop_machine() file_permission LSM path on 3.4)."""
+    rw_c = os.path.join(kernel_root, "fs", "read_write.c")
+    replace_exact(
+        rw_c,
+        """SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
+{
+\tstruct file *file;
+\tssize_t ret = -EBADF;
+\tint fput_needed;
+""",
+        """#ifdef CONFIG_KSU_MANUAL_HOOK
+extern bool ksu_init_rc_hook __read_mostly;
+extern int ksu_handle_sys_read(unsigned int fd, char __user **buf_ptr,
+\t\t\t       size_t *count_ptr);
+#endif
+
+SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
+{
+\tstruct file *file;
+\tssize_t ret = -EBADF;
+\tint fput_needed;
+
+#ifdef CONFIG_KSU_MANUAL_HOOK
+\tif (unlikely(ksu_init_rc_hook))
+\t\tksu_handle_sys_read(fd, &buf, &count);
+#endif
+""",
+        "fs/read_write.c sys_read hook",
+        optional_if_present="ksu_handle_sys_read(fd, &buf, &count);",
+    )
+
+
 def main() -> int:
     argv = []
     i = 1
@@ -707,6 +782,9 @@ def main() -> int:
     patch_sys_c(kernel_root)
     patch_exec_c(kernel_root)
     patch_throne_tracker_c(kernel_root)
+    patch_ksud_integration_c(kernel_root)
+    patch_lsm_hooks_c(kernel_root)
+    patch_read_write_c(kernel_root)
     patch_proc_cmdline_c(kernel_root)
     scripts_dir = os.path.dirname(os.path.abspath(__file__))
     if scripts_dir not in sys.path:
