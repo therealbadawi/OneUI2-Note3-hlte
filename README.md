@@ -20,13 +20,13 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 
 | Release | File | Size | Download |
 |---|---|---|---|
-| **Stable 1.3** *(Latest)* | `OneUI2-Note3-hlte-Stable-1.3.zip` | 1.17 GB | [Release v1.3](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/v1.3) |
+| **Stable 1.3** *(Latest)* | `OneUI2-Note3-hlte-Stable-1.3.zip` | 1.14 GiB | [Release v1.3](https://github.com/therealbadawi/OneUI2-Note3-hlte/releases/tag/v1.3) |
 
 - **XDA Forums Thread:** [One UI 2.0 for Samsung Galaxy Note 3 LTE (`hlte` / `SM-N9005`)](https://xdaforums.com/t/rom-10-one-ui-2-0-hlte-sm-n9005-one-ui-2-0-stable-1-1-for-samsung-galaxy-note-3-lte.4812634/)
 
-**Checksums (`OneUI2-Note3-hlte-Stable-1.3.zip`, `1170.18 MiB`):**
-- **MD5:** `954d07bcce9b3f030b3be5d257438e07`
-- **SHA-256:** `fb8703c3333f76c368a196c2433311eaf14f2693c64d027b2e505afbfa5a76dc`
+**Checksums (`OneUI2-Note3-hlte-Stable-1.3.zip`, `1165.17 MiB`):**
+- **MD5:** `aaeba68408f2fa08012d9574651c5ea5`
+- **SHA-256:** `6a25960ec8b904c50bb3ac2afbebbbc072682d8e224e352b0938f172fb19a222`
 
 ### Built-in & Standalone Kernel — `Nyx-hlte` (BakaSU / ReSukiSU)
 
@@ -65,7 +65,7 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
   - Full **Device Care → Battery usage** working with real **Screen on time**, hourly & 7-day graphs, per-app battery drain stats, and **Sleeping apps (MARs)** via a custom Power-only Snapdragon-safe `SamsungDeviceHealthManagerService` (`SDHMS`, including `sendCommand` null-safety) + untouched stock `SmartManager_v5` (zero Exynos thermal/DVFS throttling, zero SSRM warnings)
   - **Dual Messenger** restored and unlocked for **all user-installed apps**
   - Unsupported fingerprint setup options cleanly removed
-  - **Battery & Thermal Optimizations (`Nyx-hlte` + ROM):** Adreno 330 drops cleanly to `27 MHz` during UI/compositor idle (`adreno_idler`), Boeffla Wakelock Blocker (`1.1.0-nyx`), tightened Android 10 Deep Doze timings (`device_idle_constants`), background Wi-Fi/BLE scanning disabled (`0`), `iorapd`/`traced` daemons disabled, `init.qcom.rc` + `hlte-tweaks.rc` aligned (`hispeed_freq` & `input_boost_freq` `960 MHz`, `timer_rate 50000`, `timer_slack 120000`, `laptop_mode 2`, `dirty_writeback_centisecs 3000`, `row` I/O, `westwood` TCP), dynamic Snapdragon `SS` thermal control (`thermal-engine-8974.conf`: 68 °C CPU / 70 °C POPMEM / 75 °C GPU + 115 °C monitor), `quicken` install dexopt with 2 `dex2oat` threads, 1 GB ZRAM swap, and idle loop fixes (`EpdgService` removed, `cscfeature.xml` stub, `SatsService` & SDP patches)
+  - **Battery & Thermal Optimizations (`Nyx-hlte` + ROM):** Adreno 330 drops cleanly to `27 MHz` during UI/compositor idle (`adreno_idler`), Boeffla Wakelock Blocker (`1.1.0-nyx`), tightened Android 10 Deep Doze timings (`device_idle_constants`), background Wi-Fi/BLE & Nearby Device Scanning disabled by default (`nearby_scanning_enabled=0`), `s5port_rng` 180s boot CPU spin & audit flood eliminated, `iorapd`/`traced` daemons disabled, `init.qcom.rc` + `hlte-tweaks.rc` aligned (`hispeed_freq` & `input_boost_freq` `960 MHz`, `timer_rate 50000`, `timer_slack 120000`, `laptop_mode 2`, `dirty_writeback_centisecs 3000`, `row` I/O, `westwood` TCP), dynamic Snapdragon `SS` thermal control (`thermal-engine-8974.conf`: 68 °C CPU / 70 °C POPMEM / 75 °C GPU + 115 °C monitor), `quicken` install dexopt with 2 `dex2oat` threads, active 1 GB ZRAM swap (`swapon_all`), and idle loop fixes (`EpdgService` removed, `cscfeature.xml` stub, `SatsService` & SDP patches)
 
 ---
 
@@ -90,7 +90,7 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 
 > [!IMPORTANT]
 > 1. **Install the Nordic `CP` + `BL` first** (see [Prerequisites](#️-prerequisites--nordic-nee-modem-cp--bootloader-bl-required) above).
-> 2. Make a full TWRP backup of your current ROM and EFS before flashing. This ROM is built for **`SM-N9005` (`hlte`)** with a >= 2.3 GiB `/system` partition (image size is `2176 MiB`).
+> 2. Make a full TWRP backup of your current ROM and EFS before flashing. This ROM is built for **`SM-N9005` (`hlte`)** with a >= 2.3 GiB `/system` partition (image size is `2169 MiB`).
 
 ### Clean Flash (Recommended from another ROM)
 1. Flash the **Nordic `CP` + `BL`** with Odin (see Prerequisites).
