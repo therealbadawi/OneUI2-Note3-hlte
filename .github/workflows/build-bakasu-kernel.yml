@@ -18,6 +18,20 @@ on:
         required: false
         default: true
         type: boolean
+  workflow_call:
+    inputs:
+      bakasu_ref:
+        required: false
+        default: "main"
+        type: string
+      localversion:
+        required: false
+        default: "-Nyx-hlte"
+        type: string
+      publish_release:
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: write
@@ -294,6 +308,8 @@ jobs:
           PY
 
           if gh release view bakasu-kernel >/dev/null 2>&1; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/bakasu-kernel" \
+              -f sha="$GITHUB_SHA" -F force=true >/dev/null || true
             gh release edit bakasu-kernel \
               --title "Nyx-hlte BakaSU (ReSukiSU) Kernel for hlte" \
               --notes-file out/release_notes.md

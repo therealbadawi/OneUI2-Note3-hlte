@@ -113,7 +113,8 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 ├── README.md                                  # Project overview, download & installation guide
 ├── CHANGELOG.md                               # Full changelog from Beta series to Stable 1.3
 ├── .github/workflows/
-│   └── build-bakasu-kernel.yml                # GitHub Actions CI for Nyx-hlte BakaSU kernel
+│   ├── build-bakasu-kernel.yml                # GitHub Actions CI for Nyx-hlte BakaSU kernel
+│   └── build-rom.yml                          # GitHub Actions CI for full & repack One UI 2.0 ROM builds
 ├── anykernel/
 │   ├── README.md
 │   ├── anykernel.sh                           # AnyKernel3 zImage-only flasher config for hlte
@@ -132,6 +133,8 @@ A clean, daily-driver port of **Samsung One UI 2.0 (Android 10)** for the **Sams
 └── scripts/
     ├── README.md
     ├── build_hlte_oneui2.py                   # Reproducible ext4 image patcher & flashable zip builder
+    ├── verify_hlte_rom.py                     # Automated 29-point ROM ZIP, boot.img & ext4 verifier
+    ├── sdat2img.py                            # Android OTA transfer.list + new.dat -> ext4 converter
     ├── patch_hlte_bakasu.py                   # BakaSU (ReSukiSU) manual-hook kernel patcher
     └── patch_hlte_battery.py                  # Nyx-hlte power/efficiency kernel patcher
 ```

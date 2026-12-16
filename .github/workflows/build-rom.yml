@@ -1,0 +1,294 @@
+name: Build One UI 2.0 ROM for hlte
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: "Build mode: full (from-scratch using private bases repo) or repack (fast incremental)"
+        required: true
+        default: "full"
+        type: choice
+        options:
+          - full
+          - repack
+      version_label:
+        description: "ROM version label (e.g. Stable 1.3)"
+        required: true
+        default: "Stable 1.3"
+        type: string
+      release_tag:
+        description: "Target GitHub Release tag (e.g. v1.3)"
+        required: true
+        default: "v1.3"
+        type: string
+      base_release_tag:
+        description: "Source release tag (only used when build_mode=repack)"
+        required: false
+        default: "v1.3"
+        type: string
+      bases_repo:
+        description: "Private repository hosting base firmware archives (only used when build_mode=full)"
+        required: false
+        default: "therealbadawi/OneUI2-Note3-hlte-bases"
+        type: string
+      bases_tag:
+        description: "Release tag in bases_repo (only used when build_mode=full)"
+        required: false
+        default: "bases-v1"
+        type: string
+      rebuild_kernel:
+        description: "Compile a fresh Nyx-hlte BakaSU kernel first (otherwise uses latest bakasu-kernel release)"
+        required: false
+        default: false
+        type: boolean
+      localversion:
+        description: "Kernel LOCALVERSION suffix"
+        required: false
+        default: "-Nyx-hlte"
+        type: string
+      publish_release:
+        description: "Publish/update GitHub Release with the built ROM ZIP"
+        required: false
+        default: true
+        type: boolean
+      draft_release:
+        description: "Keep created release as draft (only when creating a new release)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-kernel:
+    if: inputs.rebuild_kernel
+    uses: ./.github/workflows/build-bakasu-kernel.yml
+    with:
+      localversion: ${{ inputs.localversion }}
+      publish_release: ${{ inputs.publish_release }}
+    permissions:
+      contents: write
+
+  build-rom:
+    needs: [build-kernel]
+    if: always() && (needs.build-kernel.result == 'success' || needs.build-kernel.result == 'skipped')
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Install build & verification tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            e2fsprogs pigz brotli zip unzip python3
+          echo "/usr/sbin" >> "$GITHUB_PATH"
+          echo "/sbin" >> "$GITHUB_PATH"
+
+      - name: Download freshly built Nyx-hlte kernel artifact
+        if: inputs.rebuild_kernel
+        uses: actions/download-artifact@v4
+        with:
+          name: OneUI2-Note3-hlte-BakaSU-Kernel
+          path: work/kernel_art
+
+      - name: Prepare Nyx-hlte zImage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REBUILD_KERNEL: ${{ inputs.rebuild_kernel }}
+        run: |
+          mkdir -p work/kernel_art out
+          if [ "$REBUILD_KERNEL" = "true" ]; then
+            cp work/kernel_art/zImage work/zImage
+          else
+            gh release download bakasu-kernel \
+              -p "OneUI2-Note3-hlte-BakaSU-Kernel.zip" \
+              -D work/kernel_art --clobber
+            unzip -p work/kernel_art/OneUI2-Note3-hlte-BakaSU-Kernel.zip zImage > work/zImage
+          fi
+          test -s work/zImage
+          ZIMAGE_MD5="$(md5sum work/zImage | awk '{print $1}')"
+          echo "ZIMAGE_MD5=$ZIMAGE_MD5" >> "$GITHUB_ENV"
+          ls -lh work/zImage
+          echo "Using zImage MD5: $ZIMAGE_MD5"
+          rm -rf work/kernel_art
+
+      - name: Download & unpack base archives (full from-scratch build)
+        if: inputs.build_mode == 'full'
+        env:
+          GH_TOKEN: ${{ secrets.BASES_REPO_TOKEN }}
+          BASES_REPO: ${{ inputs.bases_repo }}
+          BASES_TAG: ${{ inputs.bases_tag }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "ERROR: BASES_REPO_TOKEN secret is not set on this repository." >&2
+            exit 1
+          fi
+          mkdir -p work/dl work/s5 work/hlte work/wallpapers work/j4_files
+          gh release download "$BASES_TAG" --repo "$BASES_REPO" -D work/dl --clobber
+          ls -lh work/dl
+
+          echo "=== Unpacking S5 base system.img ==="
+          unzip -p work/dl/OneUI2-S5-G900F-Stable-1.0.zip system.img.gz | pigz -dc > work/s5/system.img
+          rm -f work/dl/OneUI2-S5-G900F-Stable-1.0.zip
+
+          echo "=== Unpacking LineageOS 17.1 hlte boot.img & system.img ==="
+          unzip -o -q work/dl/lineage-17.1-20200609-UNOFFICIAL-hlte.zip \
+            boot.img system.transfer.list system.new.dat.br -d work/hlte
+          rm -f work/dl/lineage-17.1-20200609-UNOFFICIAL-hlte.zip
+          brotli -d work/hlte/system.new.dat.br -o work/hlte/system.new.dat
+          rm -f work/hlte/system.new.dat.br
+          python3 scripts/sdat2img.py work/hlte/system.transfer.list work/hlte/system.new.dat work/hlte/system.img
+          rm -f work/hlte/system.new.dat work/hlte/system.transfer.list
+
+          echo "=== Unpacking wallpapers, J4 base files, and hlte prebuilts ==="
+          unzip -o -q work/dl/hlte-wallpaper-res.zip -d work/wallpapers
+          rm -f work/dl/hlte-wallpaper-res.zip
+          tar -xzf work/dl/j4-base-files.tar.gz -C work/j4_files
+          rm -f work/dl/j4-base-files.tar.gz
+          tar -xzf work/dl/hlte-prebuilts.tar.gz -C work
+          rm -f work/dl/hlte-prebuilts.tar.gz
+          rmdir work/dl || true
+          df -h
+
+      - name: Download existing ROM ZIP (repack mode)
+        if: inputs.build_mode == 'repack'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_TAG: ${{ inputs.base_release_tag }}
+        run: |
+          mkdir -p work/dl
+          gh release download "$BASE_TAG" -p "OneUI2-Note3-hlte-*.zip" -D work/dl --clobber
+          BASE_ZIP="$(ls -1 work/dl/OneUI2-Note3-hlte-*.zip | head -n 1)"
+          test -s "$BASE_ZIP"
+          echo "BASE_ZIP=$GITHUB_WORKSPACE/$BASE_ZIP" >> "$GITHUB_ENV"
+          ls -lh "$BASE_ZIP"
+
+      - name: Build One UI 2.0 ROM ZIP
+        env:
+          BUILD_MODE: ${{ inputs.build_mode }}
+          VERSION_LABEL: ${{ inputs.version_label }}
+          LOCALVERSION_STR: ${{ inputs.localversion }}
+        run: |
+          ZIP_SLUG="${VERSION_LABEL// /-}"
+          ZIP_NAME="OneUI2-Note3-hlte-${ZIP_SLUG}.zip"
+          OUT_ZIP="$GITHUB_WORKSPACE/out/$ZIP_NAME"
+          echo "ZIP_NAME=$ZIP_NAME" >> "$GITHUB_ENV"
+          echo "OUT_ZIP=$OUT_ZIP" >> "$GITHUB_ENV"
+
+          if [ "$BUILD_MODE" = "full" ]; then
+            python3 scripts/build_hlte_oneui2.py \
+              --work-dir "$GITHUB_WORKSPACE/work" \
+              --j4-dir "$GITHUB_WORKSPACE/work/j4_files" \
+              --kernel-zimage "$GITHUB_WORKSPACE/work/zImage" \
+              --bakasu-apk "$GITHUB_WORKSPACE/work/BakaSU.apk" \
+              --kernel-label "3.4.113${LOCALVERSION_STR} (BakaSU)" \
+              --version-label "$VERSION_LABEL" \
+              --out-zip "$OUT_ZIP"
+          else
+            python3 scripts/build_hlte_oneui2.py \
+              --work-dir "$GITHUB_WORKSPACE/work" \
+              --base-zip "$BASE_ZIP" \
+              --kernel-zimage "$GITHUB_WORKSPACE/work/zImage" \
+              --kernel-label "3.4.113${LOCALVERSION_STR} (BakaSU)" \
+              --version-label "$VERSION_LABEL" \
+              --out-zip "$OUT_ZIP"
+          fi
+
+          # Free unpacked ext4 staging space before verification
+          rm -rf "$GITHUB_WORKSPACE/work"
+          ls -lh "$OUT_ZIP"
+          df -h
+
+      - name: Run automated 29-point ROM verification gate
+        env:
+          VERSION_LABEL: ${{ inputs.version_label }}
+        run: |
+          python3 scripts/verify_hlte_rom.py "$OUT_ZIP" \
+            --expected-version "$VERSION_LABEL" \
+            --expected-zimage-md5 "$ZIMAGE_MD5"
+
+      - name: Compute checksums & write build summary
+        env:
+          VERSION_LABEL: ${{ inputs.version_label }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          BUILD_MODE: ${{ inputs.build_mode }}
+        run: |
+          SIZE_BYTES="$(stat -c %s "$OUT_ZIP")"
+          SIZE_MIB="$(awk "BEGIN { printf \"%.2f\", $SIZE_BYTES / 1048576 }")"
+          ROM_MD5="$(md5sum "$OUT_ZIP" | awk '{print $1}')"
+          ROM_SHA256="$(sha256sum "$OUT_ZIP" | awk '{print $1}')"
+          echo "SIZE_BYTES=$SIZE_BYTES" >> "$GITHUB_ENV"
+          echo "SIZE_MIB=$SIZE_MIB" >> "$GITHUB_ENV"
+          echo "ROM_MD5=$ROM_MD5" >> "$GITHUB_ENV"
+          echo "ROM_SHA256=$ROM_SHA256" >> "$GITHUB_ENV"
+
+          cat <<EOF | tee -a "$GITHUB_STEP_SUMMARY"
+          ## One UI 2.0 ${VERSION_LABEL} — CI Build Complete
+          - **Mode:** \`${BUILD_MODE}\`
+          - **File:** \`${ZIP_NAME}\`
+          - **Size:** \`${SIZE_BYTES}\` bytes (\`${SIZE_MIB} MiB\`)
+          - **MD5:** \`${ROM_MD5}\`
+          - **SHA-256:** \`${ROM_SHA256}\`
+          - **Embedded zImage MD5:** \`${ZIMAGE_MD5}\`
+          - **Target Release:** \`${RELEASE_TAG}\`
+          EOF
+
+      - name: Publish GitHub Release
+        if: inputs.publish_release != false
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_LABEL: ${{ inputs.version_label }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          DRAFT_RELEASE: ${{ inputs.draft_release }}
+          LOCALVERSION_STR: ${{ inputs.localversion }}
+        run: |
+          cat <<EOF > out/release_notes.md
+          ## One UI 2.0 (Android 10) — ${VERSION_LABEL} for Samsung Galaxy Note 3 (\`hlte\` / \`SM-N9005\`)
+
+          > [!CAUTION]
+          > **Nordic (\`NEE\`) Modem (\`CP\` \`N9005XXUGPQB1\`) and Bootloader (\`BL\` \`N9005XXSGBQD1\`) are REQUIRED** before flashing — see the [README Prerequisites](https://github.com/${GITHUB_REPOSITORY}#️-prerequisites--nordic-nee-modem-cp--bootloader-bl-required).
+
+          ### Build Highlights
+          - **Built via GitHub Actions** from commit \`${GITHUB_SHA}\` and verified with \`scripts/verify_hlte_rom.py\`.
+          - **Baked-in \`Nyx-hlte\` Kernel (\`3.4.113${LOCALVERSION_STR}\`, \`badawi@hlte\`)** + **BakaSU Manager v4.2.0-rc3 (\`35309\`)** pre-installed under \`/system/app/BakaSU/\` (standalone kernel: [\`bakasu-kernel\`](https://github.com/${GITHUB_REPOSITORY}/releases/tag/bakasu-kernel)).
+          - **Native Knox \`0x0\` & Samsung App Compatibility (zero LSPosed overhead):** kernel \`/proc/cmdline\` spoof + native ROM/vendor props + Smart View HDCP fix + 0-byte \`libhal.wsm.samsung.so\`.
+          - **Mobile Hotspot (Wi-Fi Tethering) fixed** via AOSP \`IHostapd@1.1\` fallback in \`wifi-service.jar\`.
+          - **Battery, Heat & Stability Fixes:** fixed \`s5port_rng\` 80%-CPU boot busy-loop & audit flood, activated 1 GB ZRAM swap (\`swapon_all\`), \`adreno_idler\` (27 MHz idle), Boeffla Wakelock Blocker \`1.1.0-nyx\`, \`bcmdhd\` suspend tuning, Deep Doze tuning, dynamic Snapdragon \`SS\` thermals, and full **Device Care → Battery usage**.
+          - **Note 3 Hardware & Media Fixes:** fixed capacitive Recents keylayout (\`sec_touchkey.kl\`), fixed media audio routing (\`audio_policy_configuration_sec.xml\` without \`deep_buffer\`), 13MP Camera + ARMv7 Photo Editor, MAX77803 Flashlight 1–5, PM8941 RGB LED, S Pen hover, **Settings → Advanced features → Buttons** (106 languages), Wallpapers picker, Dual Messenger (all apps), Dialer secret codes, and \`hlte_timekeep\`.
+
+          ### Verification Checksums (\`${ZIP_NAME}\`, \`${SIZE_MIB} MiB\`)
+          - **Size:** \`${SIZE_BYTES}\` bytes
+          - **MD5:** \`${ROM_MD5}\`
+          - **SHA-256:** \`${ROM_SHA256}\`
+          - **Embedded \`zImage\` MD5:** \`${ZIMAGE_MD5}\`
+
+          See [\`CHANGELOG.md\`](https://github.com/${GITHUB_REPOSITORY}/blob/main/CHANGELOG.md) for full details.
+          EOF
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${RELEASE_TAG}" \
+              -f sha="$GITHUB_SHA" -F force=true >/dev/null || true
+            gh release edit "$RELEASE_TAG" \
+              --title "One UI 2.0 ${VERSION_LABEL} (hlte / SM-N9005)" \
+              --notes-file out/release_notes.md
+          else
+            DRAFT_FLAG=""
+            if [ "$DRAFT_RELEASE" = "true" ]; then
+              DRAFT_FLAG="--draft"
+            fi
+            gh release create "$RELEASE_TAG" \
+              --target "$GITHUB_SHA" \
+              --title "One UI 2.0 ${VERSION_LABEL} (hlte / SM-N9005)" \
+              --notes-file out/release_notes.md \
+              $DRAFT_FLAG
+          fi
+
+          gh release upload "$RELEASE_TAG" "$OUT_ZIP" --clobber

@@ -8,12 +8,14 @@ import stat
 import struct
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 
 WORK = os.environ.get("WORK_DIR", os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 S5_IMG = os.path.join(WORK, "s5/system.img")
 J4_IMG = os.path.join(WORK, "j4/system.img")
+J4_DIR = os.environ.get("J4_DIR", "")
 HLTE_IMG = os.path.join(WORK, "hlte/system.img")
 HLTE_BOOT = os.path.join(WORK, "hlte/boot.img")
 OUT_DIR = os.path.join(WORK, "out")
@@ -218,6 +220,22 @@ def debugfs_batch(img, cmds, write=False):
     return res
 
 
+def fetch_j4_file(rel_path, dst_path):
+    """Copy a required stock J4 file from J4_DIR (CI archive) or dump it from J4_IMG via debugfs."""
+    os.makedirs(os.path.dirname(os.path.abspath(dst_path)), exist_ok=True)
+    if J4_DIR:
+        rel = rel_path.lstrip("/")
+        cand = os.path.join(J4_DIR, rel)
+        if not os.path.exists(cand) and rel.startswith("system/"):
+            cand = os.path.join(J4_DIR, rel[len("system/"):])
+        assert os.path.exists(cand) and os.path.getsize(cand) > 0, f"Missing J4 file in J4_DIR={J4_DIR}: {rel_path}"
+        shutil.copy2(cand, dst_path)
+        return dst_path
+    subprocess.run(["debugfs", "-R", f"dump {rel_path} {dst_path}", J4_IMG], check=True)
+    assert os.path.exists(dst_path) and os.path.getsize(dst_path) > 0, f"Failed to dump J4 file: {rel_path}"
+    return dst_path
+
+
 def debugfs_rm_rf(img, path):
     """Recursively collect all files/dirs under path in ext4 image and delete them."""
     to_del_files = []
@@ -419,11 +437,14 @@ def build_system_img():
         dump_cmds.append(f"dump /system/vendor/{rel} {dst}")
     debugfs_batch(S5_IMG, dump_cmds, write=False)
 
-    # Use Mau's verified audio_policy_configuration_sec.xml (removes broken deep_buffer, routes all audio to primary)
-    mau_audio = "/storage/emulated/0/Download/AyuGram/audio_policy_configuration_sec.xml"
-    if os.path.exists(mau_audio):
-        shutil.copy2(mau_audio, os.path.join(STAGE_S5_OVERLAY, "etc/audio_policy_configuration_sec.xml"))
-        print("Applied Mau's fixed audio_policy_configuration_sec.xml", flush=True)
+    # Remove broken deep_buffer output from audio_policy_configuration_sec.xml (routes all media to primary output)
+    ap_path = os.path.join(STAGE_S5_OVERLAY, "etc/audio_policy_configuration_sec.xml")
+    assert os.path.exists(ap_path), f"Missing {ap_path}"
+    with open(ap_path, "r", encoding="utf-8", errors="ignore") as f:
+        ap_patched = patch_audio_policy_sec_xml(f.read())
+    with open(ap_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(ap_patched)
+    print("Patched audio_policy_configuration_sec.xml (removed deep_buffer, routed media to primary output)", flush=True)
 
     # Use custom native Note 3 PM8941 QPNP lights.MSM8974.so:
     # Matches Samsung LightsService SvcLED arbitration directly (no stale slot fighting),
@@ -460,92 +481,7 @@ def build_system_img():
     # Smoothly steps CPU (68C) / POPMEM (70C) / GPU (75C) frequencies down instead of abrupt thermal spikes,
     # while keeping 115C emergency shutdown monitors.
     thermal_conf_path = os.path.join(STAGE_HLTE_VENDOR, "vendor/etc/thermal-engine-8974.conf")
-    thermal_conf = (
-        "sampling         5000\n\n"
-        "[SS-CPU0]\n"
-        "algo_type        ss\n"
-        "sampling         250\n"
-        "sensor           cpu0\n"
-        "device           cpu\n"
-        "set_point        68000\n"
-        "set_point_clr    58000\n"
-        "override         15000\n\n"
-        "[SS-CPU1]\n"
-        "algo_type        ss\n"
-        "sampling         250\n"
-        "sensor           cpu1\n"
-        "device           cpu\n"
-        "set_point        68000\n"
-        "set_point_clr    58000\n"
-        "override         15000\n\n"
-        "[SS-CPU2]\n"
-        "algo_type        ss\n"
-        "sampling         250\n"
-        "sensor           cpu2\n"
-        "device           cpu\n"
-        "set_point        68000\n"
-        "set_point_clr    58000\n"
-        "override         15000\n\n"
-        "[SS-CPU3]\n"
-        "algo_type        ss\n"
-        "sampling         250\n"
-        "sensor           cpu3\n"
-        "device           cpu\n"
-        "set_point        68000\n"
-        "set_point_clr    58000\n"
-        "override         15000\n\n"
-        "[SS-GPU]\n"
-        "algo_type        ss\n"
-        "sampling         250\n"
-        "sensor           tsens_tz_sensor10\n"
-        "device           gpu\n"
-        "set_point        75000\n"
-        "set_point_clr    55000\n"
-        "override         15000\n\n"
-        "[SS-POPMEM]\n"
-        "algo_type        ss\n"
-        "sampling         250\n"
-        "sensor           pop_mem\n"
-        "device           cpu\n"
-        "set_point        70000\n"
-        "set_point_clr    55000\n"
-        "override         15000\n"
-        "time_constant    16\n\n"
-        "[CPU0_MONITOR]\n"
-        "algo_type        monitor\n"
-        "sensor           cpu0\n"
-        "sampling         65\n"
-        "thresholds       115000\n"
-        "thresholds_clr   110000\n"
-        "actions          shutdown\n"
-        "action_info      0\n\n"
-        "[CPU1_MONITOR]\n"
-        "algo_type        monitor\n"
-        "sensor           cpu1\n"
-        "sampling         65\n"
-        "thresholds       115000\n"
-        "thresholds_clr   110000\n"
-        "actions          shutdown\n"
-        "action_info      0\n\n"
-        "[CPU2_MONITOR]\n"
-        "algo_type        monitor\n"
-        "sensor           cpu2\n"
-        "sampling         65\n"
-        "thresholds       115000\n"
-        "thresholds_clr   110000\n"
-        "actions          shutdown\n"
-        "action_info      0\n\n"
-        "[CPU3_MONITOR]\n"
-        "algo_type        monitor\n"
-        "sensor           cpu3\n"
-        "sampling         65\n"
-        "thresholds       115000\n"
-        "thresholds_clr   110000\n"
-        "actions          shutdown\n"
-        "action_info      0\n"
-    )
-    with open(thermal_conf_path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(thermal_conf)
+    write_thermal_engine_conf(thermal_conf_path)
     print("Applied smooth SS thermal-engine-8974.conf (68C CPU / 70C POPMEM / 75C GPU)", flush=True)
 
     # Fix camera tap-to-focus, AE/AF lock, zoom, and exposure slider:
@@ -995,18 +931,16 @@ def build_system_img():
         "sif /system/etc/init/s5port-timekeep.rc gid 0",
     ])
 
-    # Install Mau's sec_touchkey.kl (maps Note 3 scancode 139 Menu -> APP_SWITCH Recents + vibration)
-    mau_kl = "/storage/emulated/0/Download/AyuGram/sec_touchkey.kl"
-    if os.path.exists(mau_kl):
-        kl_local = os.path.join(WORK, "sec_touchkey.kl")
-        shutil.copy2(mau_kl, kl_local)
-        add_cmds.extend([
-            "rm /system/usr/keylayout/sec_touchkey.kl",
-            f"write {kl_local} /system/usr/keylayout/sec_touchkey.kl",
-            "sif /system/usr/keylayout/sec_touchkey.kl mode 0100644",
-            "sif /system/usr/keylayout/sec_touchkey.kl uid 0",
-            "sif /system/usr/keylayout/sec_touchkey.kl gid 0",
-        ])
+    # Install Note 3 sec_touchkey.kl (maps scancode 139 Menu -> APP_SWITCH Recents + VIRTUAL vibration)
+    kl_local = write_sec_touchkey_kl(os.path.join(WORK, "sec_touchkey.kl"))
+    add_cmds.extend([
+        "rm /system/usr/keylayout/sec_touchkey.kl",
+        f"write {kl_local} /system/usr/keylayout/sec_touchkey.kl",
+        "sif /system/usr/keylayout/sec_touchkey.kl mode 0100644",
+        "sif /system/usr/keylayout/sec_touchkey.kl uid 0",
+        "sif /system/usr/keylayout/sec_touchkey.kl gid 0",
+    ])
+    print("Prepared sec_touchkey.kl (key 139 -> APP_SWITCH VIRTUAL)", flush=True)
 
     # Fix S-Pen tapping Recents button:
     # 1. Install Note 3's /system/usr/idc/sec_e-pen.idc from hlte
@@ -1050,11 +984,9 @@ def build_system_img():
     j4_replace_files = [
         "/system/priv-app/SecSettings/SecSettings.apk",
     ]
-    j4_dump_cmds = []
     for fpath in j4_replace_files:
         dst = os.path.join(j4_stage, fpath.lstrip("/"))
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        j4_dump_cmds.append(f"dump {fpath} {dst}")
+        fetch_j4_file(fpath, dst)
     j4_add_apps = [
         ("PhotoEditor_Q2_Lite", "PhotoEditor_Q2_Lite.apk"),
         ("BeaconManager", "BeaconManager.apk"),
@@ -1062,9 +994,7 @@ def build_system_img():
     for app_dir, apk_name in j4_add_apps:
         fpath = f"/system/priv-app/{app_dir}/{apk_name}"
         dst = os.path.join(j4_stage, fpath.lstrip("/"))
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        j4_dump_cmds.append(f"dump {fpath} {dst}")
-    debugfs_batch(J4_IMG, j4_dump_cmds, write=False)
+        fetch_j4_file(fpath, dst)
     for fpath in j4_replace_files:
         local = os.path.join(j4_stage, fpath.lstrip("/"))
         assert os.path.exists(local) and os.path.getsize(local) > 0, f"Missing J4 file: {fpath}"
@@ -1098,10 +1028,7 @@ def build_system_img():
     # and stubbing the 10 non-null-checked Thermal/Performance/Others binder methods. SmartManager_v5.apk stays untouched stock!
     sdhms_orig = os.path.join(WORK, "SDHMS.orig.apk")
     sdhms_patched = os.path.join(WORK, "SDHMS.patched.apk")
-    subprocess.run(
-        ["debugfs", "-R", f"dump /system/priv-app/SamsungDeviceHealthManagerService/SamsungDeviceHealthManagerService.apk {sdhms_orig}", J4_IMG],
-        check=True,
-    )
+    fetch_j4_file("/system/priv-app/SamsungDeviceHealthManagerService/SamsungDeviceHealthManagerService.apk", sdhms_orig)
     sdhms_dex_patches = [
         # MainApplication.onCreate(): unit 00de -> goto 0134 (+0x56), nop (skip Thermal, Performance, ThermalLite, Others, Debugger)
         (0x360e0, "63003212", "28560000", "MainApplication.onCreate skip Thermal/Perf/Others/Dbg"),
@@ -1537,7 +1464,7 @@ def build_system_img():
 
     da_orig = os.path.join(WORK, "DAAgent.orig.apk")
     da_patched = os.path.join(WORK, "DAAgent.patched.apk")
-    subprocess.run(["debugfs", "-R", f"dump /system/app/DAAgent/DAAgent.apk {da_orig}", J4_IMG], check=True)
+    fetch_j4_file("/system/app/DAAgent/DAAgent.apk", da_orig)
     with zipfile.ZipFile(da_orig, "r") as zin, zipfile.ZipFile(da_patched, "w") as zout:
         for zi in zin.infolist():
             raw = zin.read(zi.filename)
@@ -1575,6 +1502,22 @@ def build_system_img():
     ])
     print("Restored Dual Messenger (DAAgent.apk) + patched com.samsung.bbccommon.jar for ALL user apps", flush=True)
 
+    # Fix s5port_rng 80%-CPU busy-loop + SELinux audit flood during first 180s of every boot
+    rng_local = os.path.join(WORK, "s5port_rng.patched")
+    subprocess.run(["debugfs", "-R", f"dump /system/bin/s5port_rng {rng_local}", S5_IMG], check=True)
+    with open(rng_local, "rb") as f:
+        rng_patched = patch_s5port_rng_bytes(f.read())
+    with open(rng_local, "wb") as f:
+        f.write(rng_patched)
+    add_cmds.extend([
+        "rm /system/bin/s5port_rng",
+        f"write {rng_local} /system/bin/s5port_rng",
+        "sif /system/bin/s5port_rng mode 0100755",
+        "sif /system/bin/s5port_rng uid 0",
+        "sif /system/bin/s5port_rng gid 0",
+    ])
+    print("Patched /system/bin/s5port_rng (eliminated 180s 80%-CPU entropy busy-loop & audit flood)", flush=True)
+
     # Fix About phone -> Status -> Wi-Fi MAC address ("Unknown") + faster Wi-Fi turn-on:
     # hlte's legacy Broadcom bcmdhd HAL does not implement IWifiStaIface@1.3::getFactoryMacAddress().
     # Because J4 framework-res sets config_wifi_connected_mac_randomization_supported=true,
@@ -1603,7 +1546,7 @@ def build_system_img():
     #   3. com.android.server.sdp.util.DaemonConnector.run() @ 0x3f1744 -> return-void (stops SDP socket retry loop)
     svc_orig = os.path.join(WORK, "services.orig.jar")
     svc_patched = os.path.join(WORK, "services.patched.jar")
-    subprocess.run(["debugfs", "-R", f"dump /system/framework/services.jar {svc_orig}", J4_IMG], check=True)
+    fetch_j4_file("/system/framework/services.jar", svc_orig)
     with zipfile.ZipFile(svc_orig, "r") as zin, zipfile.ZipFile(svc_patched, "w") as zout:
         for zi in zin.infolist():
             raw = zin.read(zi.filename)
@@ -1985,9 +1928,10 @@ def package_zip(out_boot, out_sys, kernel_label=None):
     sys_mib = sys_size // (1024 * 1024)
 
     sys_gz = os.path.join(OUT_DIR, "system.img.gz")
+    gz_bin = shutil.which("pigz") or "gzip"
     with open(sys_gz, "wb") as gz_out:
-        subprocess.run(["gzip", "-c", "-1", out_sys], stdout=gz_out, check=True)
-    print(f"Compressed system.img.gz: {os.path.getsize(sys_gz) / (1024*1024):.1f} MiB", flush=True)
+        subprocess.run([gz_bin, "-c", "-1", out_sys], stdout=gz_out, check=True)
+    print(f"Compressed system.img.gz via {os.path.basename(gz_bin)}: {os.path.getsize(sys_gz) / (1024*1024):.1f} MiB", flush=True)
 
     zip_stage = os.path.join(WORK, "zip_stage")
     if os.path.exists(zip_stage):
@@ -2133,6 +2077,7 @@ HLTE_TWEAKS_RC_CONTENT = (
     "    write /sys/module/governor_msm_adreno_tz/parameters/adreno_idler_idleworkload 5000\n"
     "\n"
     "    # VM, 1 GB ZRAM, and reduced writeback wakeups (laptop_mode + 30s dirty flush)\n"
+    "    swapon_all /vendor/etc/fstab.qcom\n"
     "    write /proc/sys/vm/swappiness 100\n"
     "    write /proc/sys/vm/page-cluster 0\n"
     "    write /proc/sys/vm/vfs_cache_pressure 80\n"
@@ -2312,6 +2257,154 @@ VENDOR_KNOX_SPOOF_PROPS = {
     "ro.vendor.build.version.incremental": "J400FXXU9CVF1",
 }
 
+SEC_TOUCHKEY_KL_CONTENT = (
+    "# Note 3 (hlte) capacitive touchkeys: scancode 139 Menu -> APP_SWITCH (Recents) + VIRTUAL haptic feedback\n"
+    "key 158   BACK          VIRTUAL\n"
+    "key 254   APP_SWITCH    VIRTUAL\n"
+    "key 139   APP_SWITCH    VIRTUAL\n"
+)
+
+THERMAL_ENGINE_8974_CONF = (
+    "sampling         5000\n\n"
+    "[SS-CPU0]\n"
+    "algo_type        ss\n"
+    "sampling         250\n"
+    "sensor           cpu0\n"
+    "device           cpu\n"
+    "set_point        68000\n"
+    "set_point_clr    58000\n"
+    "override         15000\n\n"
+    "[SS-CPU1]\n"
+    "algo_type        ss\n"
+    "sampling         250\n"
+    "sensor           cpu1\n"
+    "device           cpu\n"
+    "set_point        68000\n"
+    "set_point_clr    58000\n"
+    "override         15000\n\n"
+    "[SS-CPU2]\n"
+    "algo_type        ss\n"
+    "sampling         250\n"
+    "sensor           cpu2\n"
+    "device           cpu\n"
+    "set_point        68000\n"
+    "set_point_clr    58000\n"
+    "override         15000\n\n"
+    "[SS-CPU3]\n"
+    "algo_type        ss\n"
+    "sampling         250\n"
+    "sensor           cpu3\n"
+    "device           cpu\n"
+    "set_point        68000\n"
+    "set_point_clr    58000\n"
+    "override         15000\n\n"
+    "[SS-GPU]\n"
+    "algo_type        ss\n"
+    "sampling         250\n"
+    "sensor           tsens_tz_sensor10\n"
+    "device           gpu\n"
+    "set_point        75000\n"
+    "set_point_clr    55000\n"
+    "override         15000\n\n"
+    "[SS-POPMEM]\n"
+    "algo_type        ss\n"
+    "sampling         250\n"
+    "sensor           pop_mem\n"
+    "device           cpu\n"
+    "set_point        70000\n"
+    "set_point_clr    55000\n"
+    "override         15000\n"
+    "time_constant    16\n\n"
+    "[CPU0_MONITOR]\n"
+    "algo_type        monitor\n"
+    "sensor           cpu0\n"
+    "sampling         65\n"
+    "thresholds       115000\n"
+    "thresholds_clr   110000\n"
+    "actions          shutdown\n"
+    "action_info      0\n\n"
+    "[CPU1_MONITOR]\n"
+    "algo_type        monitor\n"
+    "sensor           cpu1\n"
+    "sampling         65\n"
+    "thresholds       115000\n"
+    "thresholds_clr   110000\n"
+    "actions          shutdown\n"
+    "action_info      0\n\n"
+    "[CPU2_MONITOR]\n"
+    "algo_type        monitor\n"
+    "sensor           cpu2\n"
+    "sampling         65\n"
+    "thresholds       115000\n"
+    "thresholds_clr   110000\n"
+    "actions          shutdown\n"
+    "action_info      0\n\n"
+    "[CPU3_MONITOR]\n"
+    "algo_type        monitor\n"
+    "sensor           cpu3\n"
+    "sampling         65\n"
+    "thresholds       115000\n"
+    "thresholds_clr   110000\n"
+    "actions          shutdown\n"
+    "action_info      0\n"
+)
+
+
+def write_sec_touchkey_kl(dst_path):
+    """Write Note 3 capacitive touchkey layout (scancode 139 -> APP_SWITCH VIRTUAL)."""
+    with open(dst_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(SEC_TOUCHKEY_KL_CONTENT)
+    return dst_path
+
+
+def write_thermal_engine_conf(dst_path):
+    """Write smooth SS MSM8974 thermal-engine-8974.conf with LF line endings."""
+    with open(dst_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(THERMAL_ENGINE_8974_CONF)
+    return dst_path
+
+
+def patch_audio_policy_sec_xml(xml_txt):
+    """Idempotently remove broken deep_buffer output and routes from audio_policy_configuration_sec.xml."""
+    patched = re.sub(
+        r'\s*<mixPort\s+name="deep_buffer"[^>]*>.*?</mixPort>',
+        "",
+        xml_txt,
+        flags=re.S,
+    )
+
+    def _strip_deep_buffer(match):
+        items = [s.strip() for s in match.group(1).split(",") if s.strip() and s.strip() != "deep_buffer"]
+        return f'sources="{",".join(items)}"'
+
+    patched = re.sub(r'sources="([^"]*)"', _strip_deep_buffer, patched)
+    assert "deep_buffer" not in patched, "deep_buffer still present in audio_policy_configuration_sec.xml"
+    assert 'name="primary output"' in patched, "primary output missing in audio_policy_configuration_sec.xml"
+    ET.fromstring(patched)
+    return patched
+
+
+def patch_s5port_rng_bytes(raw_elf):
+    """Idempotently patch /system/bin/s5port_rng entropy_loop to eliminate 180s 80%-CPU spin & audit flood."""
+    buf = bytearray(raw_elf)
+    patches = [
+        # 0x10634: bne 0x1065c (drain /dev/urandom when uptime<=179) -> nop
+        ("rng_no_urandom_drain", 0x0634, bytes.fromhex("0800001a"), bytes.fromhex("0000a0e1")),
+        # 0x1063c: ble 0x1066c (skip entropy_avail>1024 sleep(2) for 180s) -> nop
+        ("rng_allow_sleep2", 0x063C, bytes.fromhex("0a0000da"), bytes.fromhex("0000a0e1")),
+        # 0x106d0: bgt 0x10758 (skip usleep(200ms) after RNDADDENTROPY for 180s) -> b 0x10758
+        ("rng_always_usleep", 0x06D0, bytes.fromhex("200000ca"), bytes.fromhex("200000ea")),
+        # 0x10780: entropy threshold literal 3000 (0x0bb8) -> 1024 (0x0400)
+        ("rng_thresh_1024", 0x0780, bytes.fromhex("b80b0000"), bytes.fromhex("00040000")),
+    ]
+    for name, off, orig, patched in patches:
+        cur = bytes(buf[off : off + 4])
+        if cur == patched:
+            continue
+        assert cur == orig, f"s5port_rng {name} mismatch at 0x{off:x}: got {cur.hex()}, expected {orig.hex()}"
+        buf[off : off + 4] = patched
+    return bytes(buf)
+
 
 def _dex_u16s(*words):
     return struct.pack("<" + "H" * len(words), *words)
@@ -2454,8 +2547,14 @@ def patch_wifi_service_jar(src_jar, dst_jar):
     return dst_jar
 
 
-def repack_system_from_base_zip(base_zip, bakasu_apk=None):
-    """Unpack system.img.gz from an existing release ZIP, apply power & Wi-Fi/Hotspot patches, and optionally bake BakaSU."""
+def repack_system_from_base_zip(
+    base_zip,
+    bakasu_apk=None,
+    lights_so=None,
+    keylight_bin=None,
+    timekeep_bin=None,
+):
+    """Unpack system.img.gz from an existing release ZIP, apply all ROM patches, and optionally update BakaSU/native bins."""
     print(f"\n=== Unpacking system.img from {base_zip} ===", flush=True)
     os.makedirs(OUT_DIR, exist_ok=True)
     out_sys = os.path.join(OUT_DIR, "system.img")
@@ -2467,8 +2566,10 @@ def repack_system_from_base_zip(base_zip, bakasu_apk=None):
                 shutil.copyfileobj(src, dst)
         with zf.open("system.img.gz") as src, open(sys_gz, "wb") as dst:
             shutil.copyfileobj(src, dst)
+    gz_bin = shutil.which("pigz")
+    dec_cmd = [gz_bin, "-dc", sys_gz] if gz_bin else ["gunzip", "-c", sys_gz]
     with open(out_sys, "wb") as out_f:
-        subprocess.run(["gunzip", "-c", sys_gz], stdout=out_f, check=True)
+        subprocess.run(dec_cmd, stdout=out_f, check=True)
     os.remove(sys_gz)
 
     run(["e2fsck", "-f", "-y", out_sys], check=False)
@@ -2550,50 +2651,124 @@ def repack_system_from_base_zip(base_zip, bakasu_apk=None):
     with open(wsm_stub, "wb"):
         pass
 
-    res = debugfs_batch(
-        out_sys,
-        [
-            "rm /system/build.prop",
-            f"write {bp_local} /system/build.prop",
-            "sif /system/build.prop mode 0100600",
-            "sif /system/build.prop uid 0",
-            "sif /system/build.prop gid 0",
-            "rm /system/vendor/build.prop",
-            f"write {vbp_local} /system/vendor/build.prop",
-            "sif /system/vendor/build.prop mode 0100644",
-            "sif /system/vendor/build.prop uid 0",
-            "sif /system/vendor/build.prop gid 0",
-            "rm /system/lib/libhal.wsm.samsung.so",
-            f"write {wsm_stub} /system/lib/libhal.wsm.samsung.so",
-            "sif /system/lib/libhal.wsm.samsung.so mode 0100644",
-            "sif /system/lib/libhal.wsm.samsung.so uid 0",
-            "sif /system/lib/libhal.wsm.samsung.so gid 0",
-            "rm /system/etc/init/hlte-tweaks.rc",
-            f"write {tweaks_local} /system/etc/init/hlte-tweaks.rc",
-            "sif /system/etc/init/hlte-tweaks.rc mode 0100644",
-            "sif /system/etc/init/hlte-tweaks.rc uid 0",
-            "sif /system/etc/init/hlte-tweaks.rc gid 0",
-            "rm /system/bin/hlte_spen_init.sh",
-            f"write {spen_sh_local} /system/bin/hlte_spen_init.sh",
-            "sif /system/bin/hlte_spen_init.sh mode 0100755",
-            "sif /system/bin/hlte_spen_init.sh uid 0",
-            "sif /system/bin/hlte_spen_init.sh gid 2000",
-            "rm /system/vendor/etc/init/hw/init.qcom.rc",
-            f"write {iq_local} /system/vendor/etc/init/hw/init.qcom.rc",
-            "sif /system/vendor/etc/init/hw/init.qcom.rc mode 0100644",
-            "sif /system/vendor/etc/init/hw/init.qcom.rc uid 0",
-            "sif /system/vendor/etc/init/hw/init.qcom.rc gid 0",
-            "rm /system/framework/wifi-service.jar",
-            f"write {wifi_patched} /system/framework/wifi-service.jar",
-            "sif /system/framework/wifi-service.jar mode 0100644",
-            "sif /system/framework/wifi-service.jar uid 0",
-            "sif /system/framework/wifi-service.jar gid 0",
-        ],
-        write=True,
-    )
+    # 8. Write Note 3 sec_touchkey.kl (scancode 139 Menu -> APP_SWITCH Recents + VIRTUAL vibration)
+    kl_local = write_sec_touchkey_kl(os.path.join(OUT_DIR, "sec_touchkey.kl"))
+
+    # 9. Patch /system/vendor/etc/audio_policy_configuration_sec.xml (remove broken deep_buffer)
+    ap_local = os.path.join(OUT_DIR, "audio_policy_configuration_sec.xml")
+    if os.path.exists(ap_local):
+        os.remove(ap_local)
+    subprocess.run(["debugfs", "-R", f"dump /system/vendor/etc/audio_policy_configuration_sec.xml {ap_local}", out_sys], check=True)
+    with open(ap_local, "r", encoding="utf-8", errors="ignore") as f:
+        ap_txt = patch_audio_policy_sec_xml(f.read())
+    with open(ap_local, "w", encoding="utf-8", newline="\n") as f:
+        f.write(ap_txt)
+
+    # 10. Write smooth SS /system/vendor/etc/thermal-engine-8974.conf
+    thermal_local = write_thermal_engine_conf(os.path.join(OUT_DIR, "thermal-engine-8974.conf"))
+
+    # 11. Patch /system/bin/s5port_rng (eliminates 180s 80%-CPU busy-loop & audit flood)
+    rng_local = os.path.join(OUT_DIR, "s5port_rng.patched")
+    if os.path.exists(rng_local):
+        os.remove(rng_local)
+    subprocess.run(["debugfs", "-R", f"dump /system/bin/s5port_rng {rng_local}", out_sys], check=True)
+    with open(rng_local, "rb") as f:
+        rng_patched = patch_s5port_rng_bytes(f.read())
+    with open(rng_local, "wb") as f:
+        f.write(rng_patched)
+
+    batch_cmds = [
+        "rm /system/build.prop",
+        f"write {bp_local} /system/build.prop",
+        "sif /system/build.prop mode 0100600",
+        "sif /system/build.prop uid 0",
+        "sif /system/build.prop gid 0",
+        "rm /system/vendor/build.prop",
+        f"write {vbp_local} /system/vendor/build.prop",
+        "sif /system/vendor/build.prop mode 0100644",
+        "sif /system/vendor/build.prop uid 0",
+        "sif /system/vendor/build.prop gid 0",
+        "rm /system/lib/libhal.wsm.samsung.so",
+        f"write {wsm_stub} /system/lib/libhal.wsm.samsung.so",
+        "sif /system/lib/libhal.wsm.samsung.so mode 0100644",
+        "sif /system/lib/libhal.wsm.samsung.so uid 0",
+        "sif /system/lib/libhal.wsm.samsung.so gid 0",
+        "rm /system/usr/keylayout/sec_touchkey.kl",
+        f"write {kl_local} /system/usr/keylayout/sec_touchkey.kl",
+        "sif /system/usr/keylayout/sec_touchkey.kl mode 0100644",
+        "sif /system/usr/keylayout/sec_touchkey.kl uid 0",
+        "sif /system/usr/keylayout/sec_touchkey.kl gid 0",
+        "rm /system/vendor/etc/audio_policy_configuration_sec.xml",
+        f"write {ap_local} /system/vendor/etc/audio_policy_configuration_sec.xml",
+        "sif /system/vendor/etc/audio_policy_configuration_sec.xml mode 0100644",
+        "sif /system/vendor/etc/audio_policy_configuration_sec.xml uid 0",
+        "sif /system/vendor/etc/audio_policy_configuration_sec.xml gid 0",
+        "rm /system/vendor/etc/thermal-engine-8974.conf",
+        f"write {thermal_local} /system/vendor/etc/thermal-engine-8974.conf",
+        "sif /system/vendor/etc/thermal-engine-8974.conf mode 0100644",
+        "sif /system/vendor/etc/thermal-engine-8974.conf uid 0",
+        "sif /system/vendor/etc/thermal-engine-8974.conf gid 0",
+        "rm /system/bin/s5port_rng",
+        f"write {rng_local} /system/bin/s5port_rng",
+        "sif /system/bin/s5port_rng mode 0100755",
+        "sif /system/bin/s5port_rng uid 0",
+        "sif /system/bin/s5port_rng gid 0",
+        "rm /system/etc/init/hlte-tweaks.rc",
+        f"write {tweaks_local} /system/etc/init/hlte-tweaks.rc",
+        "sif /system/etc/init/hlte-tweaks.rc mode 0100644",
+        "sif /system/etc/init/hlte-tweaks.rc uid 0",
+        "sif /system/etc/init/hlte-tweaks.rc gid 0",
+        "rm /system/bin/hlte_spen_init.sh",
+        f"write {spen_sh_local} /system/bin/hlte_spen_init.sh",
+        "sif /system/bin/hlte_spen_init.sh mode 0100755",
+        "sif /system/bin/hlte_spen_init.sh uid 0",
+        "sif /system/bin/hlte_spen_init.sh gid 2000",
+        "rm /system/vendor/etc/init/hw/init.qcom.rc",
+        f"write {iq_local} /system/vendor/etc/init/hw/init.qcom.rc",
+        "sif /system/vendor/etc/init/hw/init.qcom.rc mode 0100644",
+        "sif /system/vendor/etc/init/hw/init.qcom.rc uid 0",
+        "sif /system/vendor/etc/init/hw/init.qcom.rc gid 0",
+        "rm /system/framework/wifi-service.jar",
+        f"write {wifi_patched} /system/framework/wifi-service.jar",
+        "sif /system/framework/wifi-service.jar mode 0100644",
+        "sif /system/framework/wifi-service.jar uid 0",
+        "sif /system/framework/wifi-service.jar gid 0",
+    ]
+    if lights_so:
+        assert os.path.exists(lights_so), f"Missing lights_so: {lights_so}"
+        batch_cmds.extend([
+            "rm /system/vendor/lib/hw/lights.MSM8974.so",
+            f"write {lights_so} /system/vendor/lib/hw/lights.MSM8974.so",
+            "sif /system/vendor/lib/hw/lights.MSM8974.so mode 0100644",
+            "sif /system/vendor/lib/hw/lights.MSM8974.so uid 0",
+            "sif /system/vendor/lib/hw/lights.MSM8974.so gid 0",
+        ])
+    if keylight_bin:
+        assert os.path.exists(keylight_bin), f"Missing keylight_bin: {keylight_bin}"
+        batch_cmds.extend([
+            "rm /system/bin/s5port_keylight",
+            f"write {keylight_bin} /system/bin/s5port_keylight",
+            "sif /system/bin/s5port_keylight mode 0100755",
+            "sif /system/bin/s5port_keylight uid 0",
+            "sif /system/bin/s5port_keylight gid 2000",
+        ])
+    if timekeep_bin:
+        assert os.path.exists(timekeep_bin), f"Missing timekeep_bin: {timekeep_bin}"
+        batch_cmds.extend([
+            "rm /system/vendor/bin/hlte_timekeep",
+            f"write {timekeep_bin} /system/vendor/bin/hlte_timekeep",
+            "sif /system/vendor/bin/hlte_timekeep mode 0100755",
+            "sif /system/vendor/bin/hlte_timekeep uid 0",
+            "sif /system/vendor/bin/hlte_timekeep gid 2000",
+        ])
+
+    res = debugfs_batch(out_sys, batch_cmds, write=True)
     assert res.returncode == 0, f"debugfs write failed: {res.stderr}"
-    print("Patched wifi-service.jar (Wi-Fi MAC/randomization + Mobile Hotspot) + native Knox/WSM/Smart View fixes", flush=True)
-    for p in (bp_local, vbp_local, wsm_stub, tweaks_local, spen_sh_local, iq_local, wifi_orig, wifi_patched):
+    print(
+        "Applied wifi-service.jar (MAC/Hotspot) + sec_touchkey.kl (Recents) + audio_policy (no deep_buffer) + s5port_rng + thermal/ZRAM/power/Knox/WSM fixes",
+        flush=True,
+    )
+    for p in (bp_local, vbp_local, wsm_stub, kl_local, ap_local, thermal_local, rng_local, tweaks_local, spen_sh_local, iq_local, wifi_orig, wifi_patched):
         os.remove(p)
 
     if bakasu_apk:
@@ -2609,8 +2784,9 @@ def configure_paths(
     version_label=None,
     hlte_boot=None,
     bakasu_apk=None,
+    j4_dir=None,
 ):
-    global WORK, S5_IMG, J4_IMG, HLTE_IMG, HLTE_BOOT, OUT_DIR, STAGE_HLTE_VENDOR, STAGE_S5_OVERLAY
+    global WORK, S5_IMG, J4_IMG, J4_DIR, HLTE_IMG, HLTE_BOOT, OUT_DIR, STAGE_HLTE_VENDOR, STAGE_S5_OVERLAY
     global FINAL_ZIP, KERNEL_ZIMAGE, ROM_VERSION, BAKASU_APK
     if work_dir:
         WORK = os.path.abspath(work_dir)
@@ -2623,6 +2799,8 @@ def configure_paths(
         STAGE_S5_OVERLAY = os.path.join(WORK, "stage_s5_overlay")
         if not os.environ.get("OUT_ZIP"):
             FINAL_ZIP = os.path.join(WORK, "OneUI2-Note3-hlte-Stable-1.3.zip")
+    if j4_dir:
+        J4_DIR = os.path.abspath(j4_dir)
     if hlte_boot:
         HLTE_BOOT = os.path.abspath(hlte_boot)
     if out_zip:
@@ -2639,12 +2817,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Build One UI 2.0 flashable ROM ZIP for Note 3 (hlte).")
     parser.add_argument("--work-dir", help="Working directory (overrides WORK_DIR)")
     parser.add_argument("--out-zip", help="Output flashable ZIP path (overrides OUT_ZIP)")
+    parser.add_argument("--j4-dir", help="Optional directory containing extracted stock J4 files (avoids full j4/system.img)")
     parser.add_argument("--hlte-boot", help="Source hlte boot.img path (default: <WORK_DIR>/hlte/boot.img)")
     parser.add_argument("--kernel-zimage", help="Optional ARM zImage to bake into boot.img (e.g. Nyx-hlte BakaSU)")
     parser.add_argument("--bakasu-apk", help="Optional BakaSU Manager APK to bake under /system/app/BakaSU")
+    parser.add_argument("--lights-so", help="Optional updated lights.MSM8974.so to inject in --base-zip mode")
+    parser.add_argument("--keylight-bin", help="Optional updated hlte_keylight binary to inject in --base-zip mode")
+    parser.add_argument("--timekeep-bin", help="Optional updated hlte_timekeep binary to inject in --base-zip mode")
     parser.add_argument("--kernel-label", help="Kernel banner string shown in TWRP installer")
     parser.add_argument("--version-label", help="Version banner string shown in TWRP installer & ro.hlteport.version")
-    parser.add_argument("--base-zip", help="Optional existing ROM ZIP (e.g. Stable 1.2) to repack with new boot/version")
+    parser.add_argument("--base-zip", help="Optional existing ROM ZIP (e.g. Stable 1.3) to repack with updated patches/boot")
     args = parser.parse_args()
 
     configure_paths(
@@ -2654,10 +2836,21 @@ if __name__ == "__main__":
         version_label=args.version_label,
         hlte_boot=args.hlte_boot,
         bakasu_apk=args.bakasu_apk,
+        j4_dir=args.j4_dir,
     )
     k_img = KERNEL_ZIMAGE or None
     k_label = args.kernel_label or ("3.4.113-Nyx-hlte (BakaSU)" if k_img else None)
     b_apk = resolve_bakasu_apk()
-    sys_img = repack_system_from_base_zip(args.base_zip, bakasu_apk=b_apk) if args.base_zip else build_system_img()
+    sys_img = (
+        repack_system_from_base_zip(
+            args.base_zip,
+            bakasu_apk=b_apk,
+            lights_so=args.lights_so,
+            keylight_bin=args.keylight_bin,
+            timekeep_bin=args.timekeep_bin,
+        )
+        if args.base_zip
+        else build_system_img()
+    )
     boot = patch_boot_img(kernel_zimage=k_img)
     package_zip(boot, sys_img, kernel_label=k_label)
