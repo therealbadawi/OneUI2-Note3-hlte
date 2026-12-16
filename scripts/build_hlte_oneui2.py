@@ -2064,6 +2064,10 @@ exit 0
 HLTE_TWEAKS_RC_CONTENT = (
     "# Note 3 (hlte / MSM8974) early RGB LED permissions & Nyx-hlte balanced battery tweaks\n"
     "# Preserves mpdecision CPU core hotplugging (sleep) and 27 MHz Adreno Idler GPU idle\n"
+    "on post-fs\n"
+    "    # Writable tmpfs on /debug_ramdisk (before post-fs-data) for BakaSU Magic Mount metamodules\n"
+    "    mount tmpfs tmpfs /debug_ramdisk mode=0755,uid=0,gid=0\n"
+    "\n"
     "on post-fs-data\n"
     "    # Ensure RGB LED sysfs nodes are writable by system BEFORE class hal starts ISehLight@3.0\n"
     "    chown system system /sys/class/sec/led/led_r\n"

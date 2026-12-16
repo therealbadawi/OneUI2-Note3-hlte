@@ -197,8 +197,9 @@ def verify_system_img(sys_img: str, expected_version: str | None = None) -> list
     tw = (cat_bytes("/system/etc/init/hlte-tweaks.rc") or b"").decode("utf-8", errors="ignore")
     iq = (cat_bytes("/system/vendor/etc/init/hw/init.qcom.rc") or b"").decode("utf-8", errors="ignore")
     spen = (cat_bytes("/system/bin/hlte_spen_init.sh") or b"").decode("utf-8", errors="ignore")
-    check("hlte-tweaks.rc + init.qcom.rc + hlte_spen_init.sh (ZRAM + power)",
-          "swapon_all /vendor/etc/fstab.qcom" in tw
+    check("hlte-tweaks.rc + init.qcom.rc + hlte_spen_init.sh (ZRAM + power + /debug_ramdisk)",
+          "mount tmpfs tmpfs /debug_ramdisk" in tw
+          and "swapon_all /vendor/etc/fstab.qcom" in tw
           and "hispeed_freq 960000" in tw and "adreno_idler_active 1" in tw and "init.svc.mpdecision=running" in tw
           and "ISehSupplicant" in iq and "hispeed_freq 960000" in iq
           and "wifi_suspend_optimizations_enabled 1" in spen

@@ -258,7 +258,7 @@ jobs:
 
           ### Build Highlights
           - **Built via GitHub Actions** from commit \`${GITHUB_SHA}\` and verified with \`scripts/verify_hlte_rom.py\`.
-          - **Baked-in \`Nyx-hlte\` Kernel (\`3.4.113${LOCALVERSION_STR}\`, \`badawi@hlte\`)** + **BakaSU Manager v4.2.0-rc3 (\`35309\`)** pre-installed under \`/system/app/BakaSU/\` (standalone kernel: [\`bakasu-kernel\`](https://github.com/${GITHUB_REPOSITORY}/releases/tag/bakasu-kernel)).
+          - **Baked-in \`Nyx-hlte\` Kernel (\`3.4.113${LOCALVERSION_STR}\`, \`badawi@hlte\`)** + **BakaSU Manager v4.2.0-rc3 (\`35309\`)** pre-installed under \`/system/app/BakaSU/\` with full **BakaSU module & Zygisk support** (\`init.real\` PID 1 hook, ARM32 \`fstat64\` fix, manual \`sys_read\` \`init.rc\` hook, \`CONFIG_TMPFS_XATTR=y\`, and writable \`/debug_ramdisk\` \`tmpfs\` for Magic Mount metamodules; standalone kernel: [\`bakasu-kernel\`](https://github.com/${GITHUB_REPOSITORY}/releases/tag/bakasu-kernel)).
           - **Native Knox \`0x0\` & Samsung App Compatibility (zero LSPosed overhead):** kernel \`/proc/cmdline\` spoof + native ROM/vendor props + Smart View HDCP fix + 0-byte \`libhal.wsm.samsung.so\`.
           - **Mobile Hotspot (Wi-Fi Tethering) fixed** via AOSP \`IHostapd@1.1\` fallback in \`wifi-service.jar\`.
           - **Battery, Heat & Stability Fixes:** fixed \`s5port_rng\` 80%-CPU boot busy-loop & audit flood, disabled continuous Nearby Device Scanning BLE loop by default (\`nearby_scanning_enabled=0\`), activated 1 GB ZRAM swap (\`swapon_all\`), \`adreno_idler\` (27 MHz idle), Boeffla Wakelock Blocker \`1.1.0-nyx\`, \`bcmdhd\` suspend tuning, Deep Doze tuning, dynamic Snapdragon \`SS\` thermals, and full **Device Care → Battery usage**.
