@@ -201,7 +201,9 @@ def verify_system_img(sys_img: str, expected_version: str | None = None) -> list
           "swapon_all /vendor/etc/fstab.qcom" in tw
           and "hispeed_freq 960000" in tw and "adreno_idler_active 1" in tw and "init.svc.mpdecision=running" in tw
           and "ISehSupplicant" in iq and "hispeed_freq 960000" in iq
-          and "wifi_suspend_optimizations_enabled 1" in spen and "device_idle_constants" in spen)
+          and "wifi_suspend_optimizations_enabled 1" in spen
+          and "nearby_scanning_enabled 0" in spen
+          and "device_idle_constants" in spen)
 
     rng = cat_bytes("/system/bin/s5port_rng") or b""
     rng_ok = (
@@ -249,6 +251,7 @@ def verify_system_img(sys_img: str, expected_version: str | None = None) -> list
     # Verify wifi-service.jar contains patched Hotspot/MAC classes.dex and no stale odex
     wifi_jar = cat_bytes("/system/framework/wifi-service.jar")
     wifi_sha1 = ""
+    wifi_hdr_sha1 = ""
     if wifi_jar:
         with tempfile.NamedTemporaryFile(suffix=".jar") as tf:
             tf.write(wifi_jar)
@@ -256,13 +259,15 @@ def verify_system_img(sys_img: str, expected_version: str | None = None) -> list
             with zipfile.ZipFile(tf.name, "r") as zf:
                 dex = zf.read("classes.dex")
                 wifi_sha1 = hashlib.sha1(dex).hexdigest()
+                wifi_hdr_sha1 = dex[12:32].hex()
     check("Patched JARs (wifi-service Hotspot/MAC, services LED, bbccommon) & no stale odex",
-          wifi_sha1 == "f711b6ee3d50b96bac8a8b8ce8fe864987ee99f4"
+          wifi_sha1 == "0a330ab69e6fac2ae39c554c55852ec1999e95af"
+          and wifi_hdr_sha1 == "f711b6ee3d50b96bac8a8b8ce8fe864987ee99f4"
           and stat_str("/system/framework/oat/arm/wifi-service.odex") is None
           and stat_str("/system/framework/services.jar") is not None
           and stat_str("/system/framework/oat/arm/services.odex") is None
           and stat_str("/system/framework/com.samsung.bbccommon.jar") is not None,
-          f"wifi_dex_sha1={wifi_sha1}")
+          f"wifi_dex_sha1={wifi_sha1} hdr={wifi_hdr_sha1}")
 
     wpsh = (cat_bytes("/system/bin/s5port_wallpapers.sh") or b"").decode("utf-8", errors="ignore")
     bt = (cat_bytes("/system/etc/bluetooth/bt_stack.conf") or b"").decode("utf-8", errors="ignore")

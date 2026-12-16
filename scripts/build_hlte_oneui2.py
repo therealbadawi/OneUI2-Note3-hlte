@@ -2138,14 +2138,15 @@ HLTE_TWEAKS_RC_CONTENT = (
 
 HLTE_POWER_INIT_SH = (
     "# BEGIN_HLTE_POWER_TWEAKS\n"
-    'if [ "$(getprop persist.hlte.wifi_sleep_fix)" != "2" ]; then\n'
+    'if [ "$(getprop persist.hlte.wifi_sleep_fix)" != "3" ]; then\n'
     "    if settings put global wifi_sleep_policy 2 && \\\n"
     "       settings put global wifi_suspend_optimizations_enabled 1 && \\\n"
     "       settings put secure wifi_adps_enable 0 && \\\n"
     "       settings put global sem_auto_wifi_control_enabled 0 && \\\n"
     "       settings put global wifi_scan_always_enabled 0 && \\\n"
-    "       settings put global ble_scan_always_enabled 0; then\n"
-    "        setprop persist.hlte.wifi_sleep_fix 2\n"
+    "       settings put global ble_scan_always_enabled 0 && \\\n"
+    "       settings put system nearby_scanning_enabled 0; then\n"
+    "        setprop persist.hlte.wifi_sleep_fix 3\n"
     "    fi\n"
     "fi\n"
     'if [ "$(getprop persist.hlte.doze_tune)" != "1" ]; then\n'
