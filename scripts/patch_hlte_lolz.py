@@ -324,7 +324,10 @@ def main():
     wire_drivers(kernel_root)
     patch_preinit_runner_mk(kernel_root)
     patch_sucompat_c(kernel_root)
-    patch_kernel_compat_h(kernel_root)
+    try:
+        patch_kernel_compat_h(kernel_root)
+    except RuntimeError as exc:
+        print(f"[skip] kernel_compat.h kmemdup_nul backport not applicable: {exc}")
     patch_throne_tracker_c(kernel_root)
     patch_ksud_integration_c(kernel_root)
     patch_lsm_hooks_c(kernel_root)
