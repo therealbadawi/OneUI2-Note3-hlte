@@ -54,7 +54,7 @@ def _patch_lolz_exec_c(kernel_root):
         "\tksu_handle_execve_common((int *)AT_FDCWD, &filename, &argv, &envp, NULL);\n"
         "#endif",
         "lolz fs/exec.c ksu_handle_execve_common",
-        optional_if_present="ksu_handle_execve_common",
+        optional_if_present="ksu_handle_execve_common(",
     )
     replace_exact(
         p,
