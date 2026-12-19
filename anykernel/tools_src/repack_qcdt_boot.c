@@ -1,10 +1,10 @@
 /*
  * repack_qcdt_boot.c - Minimal, zero-dependency AOSP v0 + Qualcomm QCDT boot image repacker.
  *
- * Replaces ONLY the ARM32 zImage kernel payload in an existing boot image (or dumped boot
- * partition), preserving page size, load addresses, cmdline, os_version, ramdisk, second,
- * Qualcomm QCDT device tree (dt_size), and Samsung SEANDROIDENFORCE footer verbatim while
- * updating kernel_size and recomputing the standard SHA-1 boot id.
+ * Replaces the ARM32 zImage kernel payload (and optionally the Qualcomm QCDT device tree
+ * blob) in an existing boot image (or dumped boot partition), preserving page size, load
+ * addresses, cmdline, os_version, ramdisk, second, and Samsung SEANDROIDENFORCE footer
+ * verbatim while updating kernel_size / dt_size and recomputing the standard SHA-1 boot id.
  *
  * Why this exists:
  * Newer AnyKernel3/magiskboot builds detect ARM32 zImage headers and re-compress kernels
@@ -13,7 +13,7 @@
  * before decompressing the kernel. Writing the Kbuild-linked zImage directly avoids all
  * decompressor-stub rewriting.
  *
- * Usage: repack_qcdt_boot <orig_boot.img> <new_zImage> <out_boot.img>
+ * Usage: repack_qcdt_boot <orig_boot.img> <new_zImage> <out_boot.img> [new_dt.img]
  */
 
 #include <stdint.h>
@@ -23,6 +23,8 @@
 #define BOOT_MAGIC_SIZE 8
 #define SEANDROID_MAGIC "SEANDROIDENFORCE"
 #define SEANDROID_MAGIC_SIZE 16
+#define QCDT_MAGIC "QCDT"
+#define QCDT_MAGIC_SIZE 4
 #define ARM_ZIMAGE_MAGIC 0x016f2818u
 #define MAX_PAGE_SIZE 16384u
 #define MAX_PART_BYTES (128u * 1024u * 1024u)
@@ -428,17 +430,19 @@ static int copy_padded_section(int in_fd, uint64_t in_off, uint32_t size, int ou
 int __attribute__((used)) c_main(int argc, char **argv) {
     int fd_orig = -1;
     int fd_kern = -1;
+    int fd_dt = -1;
     int fd_out = -1;
     int rc = 1;
 
-    if (argc != 4) {
-        log_str("usage: repack_qcdt_boot <orig_boot.img> <new_zImage> <out_boot.img>\n");
+    if (argc != 4 && argc != 5) {
+        log_str("usage: repack_qcdt_boot <orig_boot.img> <new_zImage> <out_boot.img> [new_dt.img]\n");
         return 1;
     }
 
     const char *orig_path = argv[1];
     const char *kern_path = argv[2];
     const char *out_path = argv[3];
+    const char *dt_path = (argc == 5) ? argv[4] : NULL;
 
     fd_orig = sys_open(orig_path, O_RDONLY, 0);
     if (fd_orig < 0) {
@@ -526,11 +530,31 @@ int __attribute__((used)) c_main(int argc, char **argv) {
         goto cleanup;
     }
 
+    uint32_t new_dtsz = dtsz;
+    if (dt_path != NULL) {
+        fd_dt = sys_open(dt_path, O_RDONLY, 0);
+        if (fd_dt < 0) {
+            log_str("err: cannot open new dt image\n");
+            goto cleanup;
+        }
+        uint64_t new_dtsz_u64 = 0;
+        if (get_file_size(fd_dt, &new_dtsz_u64) < 0 || new_dtsz_u64 < 12ULL || new_dtsz_u64 > MAX_SECT_BYTES) {
+            log_str("err: invalid new dt image size\n");
+            goto cleanup;
+        }
+        uint8_t dthdr[8];
+        if (read_exact_fd(fd_dt, dthdr, sizeof(dthdr)) < 0 || memcmp(dthdr, QCDT_MAGIC, QCDT_MAGIC_SIZE) != 0) {
+            log_str("err: new dt is not a valid QCDT image\n");
+            goto cleanup;
+        }
+        new_dtsz = (uint32_t)new_dtsz_u64;
+    }
+
     uint64_t new_end_off = (uint64_t)ps
         + page_align_u64(new_ksz, ps)
         + page_align_u64(rsz, ps)
         + page_align_u64(ssz, ps)
-        + page_align_u64(dtsz, ps);
+        + page_align_u64(new_dtsz, ps);
     uint64_t new_total_sz = new_end_off + (has_seandroid ? SEANDROID_MAGIC_SIZE : 0ULL);
 
     if (new_total_sz > orig_sz) {
@@ -538,8 +562,14 @@ int __attribute__((used)) c_main(int argc, char **argv) {
         goto cleanup;
     }
 
-    /* Update header kernel_size and SHA-1 id */
+    /* Update header kernel_size, optional dt_size, and SHA-1 id */
     put_u32_le(g_hdr + 8, new_ksz);
+    if (dt_path != NULL) {
+        put_u32_le(g_hdr + 40, new_dtsz);
+    }
+
+    int dt_src_fd = (dt_path != NULL) ? fd_dt : fd_orig;
+    uint64_t dt_src_off = (dt_path != NULL) ? 0ULL : orig_dt_off;
 
     struct sha1_ctx sha;
     sha1_init(&sha);
@@ -549,8 +579,8 @@ int __attribute__((used)) c_main(int argc, char **argv) {
         log_str("err: SHA-1 computation failed\n");
         goto cleanup;
     }
-    if (dtsz > 0) {
-        if (hash_section(&sha, fd_orig, orig_dt_off, dtsz) < 0) {
+    if (new_dtsz > 0) {
+        if (hash_section(&sha, dt_src_fd, dt_src_off, new_dtsz) < 0) {
             log_str("err: SHA-1 dt computation failed\n");
             goto cleanup;
         }
@@ -568,7 +598,7 @@ int __attribute__((used)) c_main(int argc, char **argv) {
         || copy_padded_section(fd_kern, 0ULL, new_ksz, fd_out, ps) < 0
         || copy_padded_section(fd_orig, orig_r_off, rsz, fd_out, ps) < 0
         || copy_padded_section(fd_orig, orig_s_off, ssz, fd_out, ps) < 0
-        || copy_padded_section(fd_orig, orig_dt_off, dtsz, fd_out, ps) < 0) {
+        || copy_padded_section(dt_src_fd, dt_src_off, new_dtsz, fd_out, ps) < 0) {
         log_str("err: writing repacked boot image failed\n");
         goto cleanup;
     }
@@ -587,13 +617,20 @@ int __attribute__((used)) c_main(int argc, char **argv) {
     log_str(" rsz=");
     log_u32(rsz);
     log_str(" dt=");
-    log_u32(dtsz);
+    if (dt_path != NULL) {
+        log_u32(dtsz);
+        log_str("->");
+        log_u32(new_dtsz);
+    } else {
+        log_u32(dtsz);
+    }
     log_str(has_seandroid ? " SEANDROID=1\n" : " SEANDROID=0\n");
 
     rc = 0;
 
 cleanup:
     if (fd_out >= 0) sys_close(fd_out);
+    if (fd_dt >= 0) sys_close(fd_dt);
     if (fd_kern >= 0) sys_close(fd_kern);
     if (fd_orig >= 0) sys_close(fd_orig);
     return rc;
