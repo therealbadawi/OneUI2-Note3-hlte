@@ -314,6 +314,32 @@ def patch_lolz_defconfig(kernel_root):
     print(f"[ok]   lolz_hlte_defconfig patched ({len(updates)} symbols) -> {p}")
 
 
+def _patch_bakasu_write_once(kernel_root):
+    p = os.path.join(kernel_root, "KernelSU", "kernel", "manager", "manager_identity.h")
+    if not os.path.isfile(p):
+        return
+    with open(p, "r", encoding="utf-8") as f:
+        txt = f.read()
+    if "WRITE_ONCE(" not in txt or "#ifndef WRITE_ONCE" in txt:
+        return
+    compat = (
+        "#ifndef WRITE_ONCE\n"
+        "#define WRITE_ONCE(x, val) (ACCESS_ONCE(x) = (val))\n"
+        "#endif\n"
+        "#ifndef READ_ONCE\n"
+        "#define READ_ONCE(x) ACCESS_ONCE(x)\n"
+        "#endif\n\n"
+    )
+    marker = "#pragma once"
+    if marker in txt:
+        txt = txt.replace(marker, marker + "\n\n" + compat, 1)
+    else:
+        txt = compat + txt
+    with open(p, "w", encoding="utf-8", newline="\n") as f:
+        f.write(txt)
+    print(f"[ok]   manager_identity.h WRITE_ONCE/READ_ONCE compat -> {p}")
+
+
 def main():
     if len(sys.argv) != 2:
         print(f"usage: {sys.argv[0]} <kernel_root>", file=sys.stderr)
@@ -328,6 +354,7 @@ def main():
     except RuntimeError as exc:
         print(f"[skip] kernel_compat.h kmemdup_nul backport not applicable: {exc}")
     patch_throne_tracker_c(kernel_root)
+    _patch_bakasu_write_once(kernel_root)
     patch_ksud_integration_c(kernel_root)
     patch_lsm_hooks_c(kernel_root)
 
