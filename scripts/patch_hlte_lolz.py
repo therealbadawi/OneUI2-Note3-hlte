@@ -292,7 +292,6 @@ def patch_lolz_defconfig(kernel_root):
         "CONFIG_MMC_PERF_PROFILING": None,
         "CONFIG_MMC_BLOCK_TEST": None,
         "CONFIG_KEYS_DEBUG_PROC_KEYS": None,
-        "CONFIG_ENABLE_DEFAULT_TRACERS": None,
     }
     appends = [
         "CONFIG_KSU",
