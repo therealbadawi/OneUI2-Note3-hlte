@@ -36,12 +36,11 @@ jobs:
 
       - name: Build LolZ kernel zImage and dt.img
         run: |
-          clang --version
-          ld.lld --version
+          arm-none-eabi-gcc --version
           arm-none-eabi-ld --version
           mkdir -p build/kernel/out
-          make -C build/kernel O=out ARCH=arm CC=clang CROSS_COMPILE=arm-none-eabi- lolz_hlte_defconfig
-          make -C build/kernel O=out -j"$(nproc)" ARCH=arm CC=clang CROSS_COMPILE=arm-none-eabi- zImage dtbs
+          make -C build/kernel O=out ARCH=arm CROSS_COMPILE=arm-none-eabi- lolz_hlte_defconfig
+          make -C build/kernel O=out -j"$(nproc)" ARCH=arm CROSS_COMPILE=arm-none-eabi- zImage dtbs
           chmod +x build/kernel/scripts/dtbToolCM
           build/kernel/scripts/dtbToolCM -2 -o build/kernel/out/arch/arm/boot/dt.img -s 2048 \
             -p build/kernel/out/scripts/dtc/ build/kernel/out/arch/arm/boot/
