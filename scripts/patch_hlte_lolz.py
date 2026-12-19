@@ -315,6 +315,18 @@ def patch_lolz_defconfig(kernel_root):
 
 
 def _patch_bakasu_write_once(kernel_root):
+    kc = os.path.join(kernel_root, "KernelSU", "kernel", "compat", "kernel_compat.h")
+    if os.path.isfile(kc):
+        with open(kc, "r", encoding="utf-8") as f:
+            kctxt = f.read()
+        old = "#define ksu_get_uid_t(x) *(unsigned int *)&(x)"
+        new = "static inline unsigned int ksu_get_uid_t(uid_t x) { return (unsigned int)x; }"
+        if old in kctxt:
+            kctxt = kctxt.replace(old, new, 1)
+            with open(kc, "w", encoding="utf-8", newline="\n") as f:
+                f.write(kctxt)
+            print(f"[ok]   kernel_compat.h ksu_get_uid_t inline fix -> {kc}")
+
     p = os.path.join(kernel_root, "KernelSU", "kernel", "manager", "manager_identity.h")
     if not os.path.isfile(p):
         return
