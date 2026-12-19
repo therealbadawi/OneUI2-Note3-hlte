@@ -332,24 +332,33 @@ def _patch_bakasu_write_once(kernel_root):
         return
     with open(p, "r", encoding="utf-8") as f:
         txt = f.read()
-    if "WRITE_ONCE(" not in txt or "#ifndef WRITE_ONCE" in txt:
-        return
-    compat = (
-        "#ifndef WRITE_ONCE\n"
-        "#define WRITE_ONCE(x, val) (ACCESS_ONCE(x) = (val))\n"
-        "#endif\n"
-        "#ifndef READ_ONCE\n"
-        "#define READ_ONCE(x) ACCESS_ONCE(x)\n"
-        "#endif\n\n"
-    )
-    marker = "#pragma once"
-    if marker in txt:
-        txt = txt.replace(marker, marker + "\n\n" + compat, 1)
-    else:
-        txt = compat + txt
-    with open(p, "w", encoding="utf-8", newline="\n") as f:
-        f.write(txt)
-    print(f"[ok]   manager_identity.h WRITE_ONCE/READ_ONCE compat -> {p}")
+    if "WRITE_ONCE(" in txt and "#ifndef WRITE_ONCE" not in txt:
+        compat = (
+            "#ifndef WRITE_ONCE\n"
+            "#define WRITE_ONCE(x, val) (ACCESS_ONCE(x) = (val))\n"
+            "#endif\n"
+            "#ifndef READ_ONCE\n"
+            "#define READ_ONCE(x) ACCESS_ONCE(x)\n"
+            "#endif\n\n"
+        )
+        marker = "#pragma once"
+        if marker in txt:
+            txt = txt.replace(marker, marker + "\n\n" + compat, 1)
+        else:
+            txt = compat + txt
+        with open(p, "w", encoding="utf-8", newline="\n") as f:
+            f.write(txt)
+        print(f"[ok]   manager_identity.h WRITE_ONCE/READ_ONCE compat -> {p}")
+
+    lh = os.path.join(kernel_root, "KernelSU", "kernel", "hook", "lsm_hooks.c")
+    if os.path.isfile(lh):
+        with open(lh, "r", encoding="utf-8") as f:
+            lhtxt = f.read()
+        if "stop_machine(" in lhtxt and "<linux/stop_machine.h>" not in lhtxt:
+            lhtxt = "#include <linux/stop_machine.h>\n" + lhtxt
+            with open(lh, "w", encoding="utf-8", newline="\n") as f:
+                f.write(lhtxt)
+            print(f"[ok]   lsm_hooks.c include <linux/stop_machine.h> -> {lh}")
 
 
 def main():
