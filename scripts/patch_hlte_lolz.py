@@ -320,7 +320,7 @@ def _patch_bakasu_write_once(kernel_root):
         with open(kc, "r", encoding="utf-8") as f:
             kctxt = f.read()
         old = "#define ksu_get_uid_t(x) *(unsigned int *)&(x)"
-        new = "static inline unsigned int ksu_get_uid_t(uid_t x) { return (unsigned int)x; }"
+        new = "#define ksu_get_uid_t(x) (x)"
         if old in kctxt:
             kctxt = kctxt.replace(old, new, 1)
             with open(kc, "w", encoding="utf-8", newline="\n") as f:
