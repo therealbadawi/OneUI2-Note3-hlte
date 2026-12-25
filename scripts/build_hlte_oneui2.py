@@ -81,9 +81,7 @@ DEBLOAT_PATHS = [
     "/system/app/BCService",
     "/system/app/DsmsAPK",
     "/system/app/EdmSimPinService",
-    "/system/app/EmergencyLauncher",
-    "/system/app/EmergencyModeService",
-    "/system/app/EmergencyProvider",
+    # Kept EmergencyLauncher/EmergencyModeService/EmergencyProvider: required for Maximum Power Saving Mode
     "/system/app/EasymodeContactsWidget81",
     "/system/app/PartnerBookmarksProvider",
     "/system/app/PlayAutoInstallConfig",
